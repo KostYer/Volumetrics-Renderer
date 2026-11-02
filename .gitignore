@@ -1,0 +1,7 @@
+/.idea/
+/cmake-build-*/
+/out/
+*.user
+*.suo
+*.ppm
+*.bmp
