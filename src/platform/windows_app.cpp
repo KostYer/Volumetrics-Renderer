@@ -1,0 +1,163 @@
+#include "renderer/renderer.h"
+
+#include <exception>
+#include <stdexcept>
+
+using namespace vr;
+
+namespace
+{
+bool is_key_down(int virtual_key)
+{
+    return (GetAsyncKeyState(virtual_key) & 0x8000) != 0;
+}
+
+struct WindowState
+{
+    Renderer* renderer = nullptr;
+};
+
+struct WindowOwner
+{
+    WindowOwner() = default;
+    WindowOwner(const WindowOwner&) = delete;
+    WindowOwner& operator=(const WindowOwner&) = delete;
+    HWND handle = nullptr;
+    ~WindowOwner()
+    {
+        if (handle != nullptr && IsWindow(handle))
+        {
+            DestroyWindow(handle);
+        }
+    }
+};
+
+InputState poll_input()
+{
+    InputState input{};
+    input.forward = is_key_down('W');
+    input.backward = is_key_down('S');
+    input.right = is_key_down('D');
+    input.left = is_key_down('A');
+    input.up = is_key_down('E');
+    input.down = is_key_down('Q');
+    input.reset_camera = is_key_down('R');
+    input.culling_key = is_key_down('C');
+    input.tiling_key = is_key_down('T');
+    input.addressing_key = is_key_down('M');
+    input.filtering_key = is_key_down('F');
+    input.mouse_down = is_key_down(VK_LBUTTON);
+    POINT cursor{};
+    input.cursor_valid = GetCursorPos(&cursor) != FALSE;
+    input.mouse_x = cursor.x;
+    return input;
+}
+
+LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l_param)
+{
+    auto* state = reinterpret_cast<WindowState*>(GetWindowLongPtr(window, GWLP_USERDATA));
+    if (message == WM_NCCREATE)
+    {
+        const auto* creation = reinterpret_cast<const CREATESTRUCT*>(l_param);
+        state = static_cast<WindowState*>(creation->lpCreateParams);
+        SetWindowLongPtr(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(state));
+    }
+    switch (message)
+    {
+    case WM_SIZE:
+        if (state != nullptr && state->renderer != nullptr)
+        {
+            try
+            {
+                state->renderer->resize(LOWORD(l_param), HIWORD(l_param));
+            }
+            catch (const std::exception& exception)
+            {
+                MessageBoxA(window, exception.what(), "Volumetrics Renderer resize failed", MB_ICONERROR | MB_OK);
+                PostQuitMessage(1);
+            }
+        }
+        return 0;
+    case WM_DESTROY:
+        if (state != nullptr) state->renderer = nullptr;
+        PostQuitMessage(0);
+        return 0;
+    default:
+        return DefWindowProc(window, message, w_param, l_param);
+    }
+}
+}
+
+int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, PSTR command_line, int show_command)
+{
+    (void)previous_instance;
+    (void)command_line;
+
+    try
+    {
+        Renderer renderer;
+        WindowState app_state;
+        WindowOwner owned_window;
+        const char class_name[] = "VolumetricsRendererWindow";
+
+        WNDCLASSA window_class{};
+        window_class.lpfnWndProc = window_proc;
+        window_class.hInstance = instance;
+        window_class.lpszClassName = class_name;
+        window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
+
+        if (RegisterClassA(&window_class) == 0)
+        {
+            throw std::runtime_error("Failed to register window class.");
+        }
+
+        RECT window_rect{0, 0, static_cast<LONG>(window_width), static_cast<LONG>(window_height)};
+        AdjustWindowRect(&window_rect, WS_OVERLAPPEDWINDOW, FALSE);
+
+        HWND window = CreateWindowExA(
+            0,
+            class_name,
+            "Volumetrics Renderer",
+            WS_OVERLAPPEDWINDOW,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            window_rect.right - window_rect.left,
+            window_rect.bottom - window_rect.top,
+            nullptr,
+            nullptr,
+            instance,
+            &app_state);
+        owned_window.handle = window;
+
+        if (window == nullptr)
+        {
+            throw std::runtime_error("Failed to create window.");
+        }
+
+        renderer.initialize(window);
+        app_state.renderer = &renderer;
+
+        ShowWindow(window, show_command);
+
+        MSG message{};
+        while (message.message != WM_QUIT)
+        {
+            if (PeekMessage(&message, nullptr, 0, 0, PM_REMOVE))
+            {
+                TranslateMessage(&message);
+                DispatchMessage(&message);
+            }
+            else
+            {
+                renderer.render(poll_input());
+            }
+        }
+
+        return static_cast<int>(message.wParam);
+    }
+    catch (const std::exception& exception)
+    {
+        MessageBoxA(nullptr, exception.what(), "Volumetrics Renderer failed", MB_ICONERROR | MB_OK);
+        return 1;
+    }
+}

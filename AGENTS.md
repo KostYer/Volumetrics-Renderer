@@ -8,6 +8,6 @@ Read `README.md` before planning, implementing, or teaching a project step. Its 
 - After the final passed question, confirm completion, update the README handoff, and stop. Advance only when the user explicitly asks for the next step. Do not turn a status/planning request into a lesson.
 - Preserve exact block and question progress across turns. Update the same Current handoff; do not append competing active instructions or large conversation archives.
 - The learner knows C# and Unity rendering. Explain relevant C++ differences in context; do not restart standalone C++ fundamentals.
-- During the project-reset task, leave `src/directx_sandbox.cpp` unchanged. Later refactoring must be an explained part of the current requested block, not an incidental rewrite of working renderer code.
+- The user-requested preparation refactor is complete: it replaced `src/directx_sandbox.cpp` with the modules documented in README. This was explicitly requested as pre-learning work with a summary and no questions; it does not mark any lesson passed or skipped. Subsequent learning work follows the block contract unless the user explicitly requests another non-lesson task.
 - Match verification claims to evidence: a successful build is not visual verification. Keep build, shader compilation, runtime observation, and learner verification separate.
 - Repository: `KostYer/Volumetrics-Renderer`. Do not push to the old learning repository or the mistakenly created `kostiantyn-yeremenko/CppRenderingSandbox`.

@@ -13,7 +13,7 @@
       "binaryDir": "${sourceDir}/out/build/${presetName}",
       "cacheVariables": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "CPPRJ_ENABLE_DIRECTX_SANDBOX": "ON"
+        "VR_ENABLE_ASAN": "OFF"
       }
     },
     {
@@ -29,16 +29,13 @@
       "displayName": "MSVC + Ninja (Debug + AddressSanitizer)",
       "inherits": "debug",
       "cacheVariables": {
-        "CPPRJ_ENABLE_ASAN": "ON"
+        "VR_ENABLE_ASAN": "ON"
       }
     },
     {
       "name": "debug-directx",
-      "displayName": "MSVC + Ninja (Debug + DirectX sandbox)",
-      "inherits": "debug",
-      "cacheVariables": {
-        "CPPRJ_ENABLE_DIRECTX_SANDBOX": "ON"
-      }
+      "displayName": "MSVC + Ninja (Debug, compatibility preset)",
+      "inherits": "debug"
     },
     {
       "name": "release",

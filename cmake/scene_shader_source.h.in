@@ -1,0 +1,6 @@
+#pragma once
+
+namespace vr
+{
+inline constexpr char scene_shader_source[] = R"VRSHADER(@SCENE_SHADER_SOURCE@)VRSHADER";
+}

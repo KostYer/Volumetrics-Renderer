@@ -1,59 +1,82 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(VolumetricsRenderer
-    VERSION 0.1.0
+project(VolumetricsRenderer VERSION 0.1.0
     DESCRIPTION "A C++20 DirectX 12 scene and volumetric rendering learning project"
-    LANGUAGES CXX
-)
+    LANGUAGES CXX)
 
-option(CPPRJ_ENABLE_ASAN "Enable AddressSanitizer instrumentation" OFF)
-option(CPPRJ_ENABLE_DIRECTX_SANDBOX "Build the Windows DirectX 12 renderer target" ON)
-
-if(WIN32 AND CPPRJ_ENABLE_DIRECTX_SANDBOX)
-    add_executable(directx_sandbox WIN32
-        src/directx_sandbox.cpp
-    )
-
-    target_compile_features(directx_sandbox PRIVATE cxx_std_20)
-    set_target_properties(directx_sandbox PROPERTIES
-        CXX_EXTENSIONS OFF
-    )
-
-    if(MSVC)
-        target_compile_options(directx_sandbox PRIVATE
-            /W4
-            /permissive-
-            /EHsc
-            /Zc:__cplusplus
-        )
-    else()
-        target_compile_options(directx_sandbox PRIVATE
-            -Wall
-            -Wextra
-            -Wpedantic
-        )
-    endif()
-
-    target_link_libraries(directx_sandbox PRIVATE
-        d3d12
-        d3dcompiler
-        dxgi
-    )
+if(NOT WIN32)
+    message(FATAL_ERROR "Volumetrics Renderer currently requires Windows and DirectX 12.")
 endif()
 
-if(CPPRJ_ENABLE_ASAN AND TARGET directx_sandbox)
+option(VR_ENABLE_ASAN "Enable AddressSanitizer (requires the matching compiler runtime)" OFF)
+option(VR_ENABLE_GPU_TESTS "Build and register the hidden-window DirectX smoke test" OFF)
+
+if(VR_ENABLE_ASAN AND MSVC)
+    string(REGEX REPLACE " ?/RTC[1csu]*" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+endif()
+
+function(vr_configure_target target)
+    target_compile_features(${target} PUBLIC cxx_std_20)
+    set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
     if(MSVC)
-        string(REGEX REPLACE " ?/RTC[1csu]*" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
-        target_compile_options(directx_sandbox PRIVATE /fsanitize=address)
-    elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(directx_sandbox PRIVATE
-            -fsanitize=address
-            -fno-omit-frame-pointer
-        )
-        target_link_options(directx_sandbox PRIVATE
-            -fsanitize=address
-        )
+        target_compile_options(${target} PRIVATE /W4 /permissive- /EHsc /Zc:__cplusplus)
+        if(VR_ENABLE_ASAN)
+            target_compile_options(${target} PRIVATE /fsanitize=address)
+            target_link_options(${target} PRIVATE /INCREMENTAL:NO)
+        endif()
     else()
-        message(FATAL_ERROR "CPPRJ_ENABLE_ASAN is not supported for ${CMAKE_CXX_COMPILER_ID}.")
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+        if(VR_ENABLE_ASAN)
+            target_compile_options(${target} PRIVATE -fsanitize=address -fno-omit-frame-pointer)
+            target_link_options(${target} PRIVATE -fsanitize=address)
+        endif()
+    endif()
+endfunction()
+
+# CPU modules can be exercised without creating a window or a D3D12 device.
+add_library(scene_core STATIC
+    src/assets/procedural_assets.cpp
+    src/math/transforms.cpp
+    src/scene/scene.cpp)
+target_include_directories(scene_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+vr_configure_target(scene_core)
+
+# Keep shader source editable as HLSL, but embed it so the executable works
+# from any working directory. Editing the HLSL causes CMake to regenerate it.
+set(scene_shader "${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${scene_shader}")
+file(READ "${scene_shader}" SCENE_SHADER_SOURCE)
+configure_file(cmake/scene_shader_source.h.in generated/scene_shader_source.h @ONLY)
+
+add_library(renderer_dx12 STATIC
+    src/renderer/dx12_helpers.cpp
+    src/renderer/renderer.cpp
+    src/renderer/renderer_constants.cpp
+    src/renderer/renderer_pipeline.cpp
+    src/renderer/renderer_resources.cpp)
+target_include_directories(renderer_dx12 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_compile_definitions(renderer_dx12 PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(renderer_dx12 PUBLIC scene_core d3d12 d3dcompiler dxgi)
+vr_configure_target(renderer_dx12)
+
+add_executable(volumetrics_renderer WIN32 src/platform/windows_app.cpp)
+target_link_libraries(volumetrics_renderer PRIVATE renderer_dx12)
+vr_configure_target(volumetrics_renderer)
+
+# Compatibility for old IDE build-target selections; the executable has the new name.
+add_custom_target(directx_sandbox DEPENDS volumetrics_renderer)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(renderer_core_tests tests/scene_tests.cpp)
+    target_link_libraries(renderer_core_tests PRIVATE scene_core)
+    vr_configure_target(renderer_core_tests)
+    add_test(NAME renderer_core COMMAND renderer_core_tests)
+    if(VR_ENABLE_GPU_TESTS)
+        add_executable(renderer_smoke tests/renderer_smoke.cpp)
+        target_link_libraries(renderer_smoke PRIVATE renderer_dx12)
+        vr_configure_target(renderer_smoke)
+        add_test(NAME renderer_gpu_smoke COMMAND renderer_smoke)
+        set_tests_properties(renderer_gpu_smoke PROPERTIES LABELS gpu TIMEOUT 60)
     endif()
 endif()

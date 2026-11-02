@@ -1,0 +1,50 @@
+#include "renderer/renderer.h"
+
+#include <iostream>
+#include <stdexcept>
+
+int main()
+{
+    const HINSTANCE instance = GetModuleHandle(nullptr);
+    WNDCLASSA window_class{};
+    window_class.lpfnWndProc = DefWindowProcA;
+    window_class.hInstance = instance;
+    window_class.lpszClassName = "VolumetricsRendererSmoke";
+    if (RegisterClassA(&window_class) == 0) return 1;
+    HWND window = CreateWindowExA(0, window_class.lpszClassName, "Renderer smoke test",
+        WS_OVERLAPPEDWINDOW, 0, 0, 960, 540, nullptr, nullptr, instance, nullptr);
+    if (window == nullptr) return 1;
+    int result = 0;
+    try
+    {
+        vr::Renderer renderer;
+        renderer.initialize(window);
+        // Exercise both buffered slots, both PSOs and the four sampler combinations.
+        for (int step = 0; step < 32; ++step)
+        {
+            vr::InputState input;
+            input.filtering_key = step % 4 == 0;
+            input.addressing_key = step % 8 == 0;
+            input.tiling_key = step % 16 == 0;
+            input.culling_key = step % 4 == 0;
+            renderer.render(input);
+        }
+        renderer.resize(0, 0);
+        renderer.render({});
+        renderer.resize(640, 360);
+        for (int frame = 0; frame < 4; ++frame) renderer.render({});
+        renderer.resize(640, 360);
+        renderer.resize(960, 540);
+        for (int frame = 0; frame < 4; ++frame) renderer.render({});
+        std::cout << "Initialization, runtime shaders, draws, minimize/restore and resize passed.\n";
+        std::cout << "Debug-layer validation: " << (renderer.validate_debug_layer() ? "passed" : "unavailable") << '\n';
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << error.what() << '\n';
+        result = 1;
+    }
+    DestroyWindow(window);
+    UnregisterClassA(window_class.lpszClassName, instance);
+    return result;
+}

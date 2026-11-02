@@ -18,6 +18,8 @@ This is a learning project with a substantial renderer as its outcome. Features 
 
 These rules govern every implementation and teaching block. They replace the previous project's lesson rules.
 
+The user explicitly requested a complete **pre-learning preparation refactor with a summary and no questions**. That setup task is recorded below; it does not count as a lesson or change the contract for subsequent learning blocks.
+
 1. **One logical step per block.** A block adds or inspects one coherent behavior that can be followed in code and concept. A roadmap milestone is a group of blocks, not permission to implement it all at once.
 2. **Explain each block with text and code.** State the problem, what changed, and the expected visible/runtime result. Identify the few relevant files/functions, explain the essential data/control flow, and include short code snippets from the actual implementation. Explain why the important lines exist. Stay to the point.
 3. **Keep it practical.** Include a normal case and a useful edge/diagnostic case where relevant. Prefer a visible result; a necessary infrastructure block must explain what it enables and be followed by a visible use. Do not add a framework just to teach syntax.
@@ -70,7 +72,7 @@ Debug visualization and adjustable parameters accompany the relevant volume bloc
 
 ## Existing foundation
 
-The retained application is `src/directx_sandbox.cpp`. It already contains:
+The application is organized into the modules below. It already contains:
 
 - A Win32 window and DirectX 12 device, swap chain, command recording, presentation, and resize handling.
 - Indexed cube and pyramid geometry, camera controls, depth testing, and a back-face culling toggle.
@@ -80,27 +82,82 @@ The retained application is `src/directx_sandbox.cpp`. It already contains:
 
 These are inherited mechanisms, not a finished scene renderer. Imported meshes/materials, a skybox, the full lighting system, offscreen/post-processing pipeline, volumes, and editor are still roadmap work.
 
-The previous learning track is complete through texture filtering. Its long README and standalone C++/CPU-renderer exercises have been removed from the working project; the initial Git commit preserves them. The retained DirectX source was not refactored during this reset.
+The previous learning track is complete through texture filtering. Its long README and standalone C++/CPU-renderer exercises have been removed from the working project; the initial Git commit preserves them.
+
+## Preparation refactor
+
+The old `src/directx_sandbox.cpp` mixed window management, scene changes, geometry generation, GPU ownership, and shader source in one file. It has been replaced by these modules so future changes have a clear home:
+
+| Location | Responsibility |
+| --- | --- |
+| `src/platform/windows_app.cpp` | Window lifetime, messages, keyboard/mouse polling, and the application loop. |
+| `src/scene/` | CPU scene objects, camera movement, animation, and toggle state. Receives an `InputState` snapshot; does not call Win32 or DirectX. |
+| `src/math/` | Object/view/projection matrices and matrix multiplication. |
+| `src/assets/` | CPU vertex/index arrays for primitives and checker pixels. Geometry generation does not allocate GPU resources. |
+| `src/renderer/renderer.h` | The GPU resource owner and its initialize/render/resize interface. |
+| `src/renderer/renderer.cpp` | Device/swap-chain lifecycle, frame recording, depth/back buffers, resize, and fence synchronization. |
+| `src/renderer/renderer_resources.cpp` | Mesh/texture uploads, descriptors, and mapped constant-buffer allocation. |
+| `src/renderer/renderer_constants.cpp` | Conversion of scene data into shader constants and writes into the available frame's buffers. |
+| `src/renderer/renderer_pipeline.cpp` | Root signature, static samplers, input layout, and pipeline states. |
+| `src/renderer/gpu_types.h`, `dx12_helpers.*` | GPU layouts, per-frame resources, and small DirectX helpers. |
+| `shaders/scene.hlsl` | Vertex and pixel shader source. CMake embeds it in a generated header; the existing runtime shader compiler still compiles it during initialization. |
+| `tests/` | CPU regression checks and an optional hidden-window GPU smoke test. |
+
+The application polls input and calls `renderer.render(poll_input())`. The renderer waits until its current frame's GPU work is finished, updates its CPU scene, converts scene values into frame/draw constants, binds resources, draws, and signals the fence. `FrameResources` still owns both constant buffers and its command allocator; the extraction preserves their shared reuse boundary.
+
+```cpp
+// CPU data can be generated without a GPU device.
+MeshData make_cube_mesh();
+
+// Renderer creates and owns the corresponding GPU buffers.
+cube_mesh_ = upload_mesh_geometry(make_cube_mesh());
+```
+
+```cpp
+// Scene update is independent of Windows input polling.
+scene_.update(input);
+update_draw_constants(); // Packs scene data into the current frame's mapped buffers.
+```
+
+Both constant-buffer types now use one allocation/mapping helper. Mesh uploads reject empty data, invalid indices, and oversized buffer views. The window stores its own application pointer instead of using a global renderer pointer. Resource owners cannot be copied accidentally, and renderer shutdown catches GPU-wait exceptions so cleanup does not throw during exception unwinding.
+
+The intended image and controls remain the inherited cube/pyramid demo. This is still a fixed two-object scene with frame-based animation/movement, the existing projection formula, 16-bit indices, and one checker texture. General scene editing, a conventional aspect-aware camera, imported assets, and additional rendering features belong to later learning blocks. There is no general engine framework or asset manager yet.
 
 ## Build and run
 
 Requirements: Windows, a DirectX 12-capable adapter, Visual Studio C++ tools with the Windows SDK, CMake 3.25+, and Ninja. Use Rider's Visual Studio toolchain or an initialized Visual Studio developer shell.
 
 ```powershell
-cmake --preset debug-directx
-cmake --build --preset debug-directx --target directx_sandbox
-.\out\build\debug-directx\directx_sandbox.exe
+cmake --preset debug
+cmake --build --preset debug
+.\out\build\debug\volumetrics_renderer.exe
 ```
 
 For the Visual Studio Build Tools installation used on this machine, an ordinary PowerShell can invoke the developer environment for a build:
 
 ```powershell
-cmd /c 'call "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat" && cmake --preset debug-directx && cmake --build --preset debug-directx --target directx_sandbox'
+cmd /c 'call "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat" && cmake --preset debug && cmake --build --preset debug'
 ```
 
-`debug`, `release`, and `debug-asan` presets remain available. The DirectX target is now enabled by default. Target name `directx_sandbox`, preset names, and `CPPRJ_` CMake option names are retained for build-configuration compatibility; the CMake project identity is `VolumetricsRenderer`. The old `rendering_sandbox` CPU target has been removed. Generated outputs stay under ignored `out/`.
+`debug`, `release`, and `debug-asan` presets are available. `debug-directx` is a compatibility preset with its own build folder. `directx_sandbox` remains a compatibility build target that builds `volumetrics_renderer`; the executable is now **`volumetrics_renderer.exe`**. Update any IDE run configuration that points at the old executable. Generated outputs stay under ignored `out/`.
 
-On the currently selected MSVC installation, `debug-asan` compiles but cannot link because `clang_rt.asan_dynamic_runtime_thunk-x86_64.lib` is missing. That preset requires the matching Visual Studio C++ AddressSanitizer runtime component. The normal debug presets do not require it.
+CMake builds the CPU code as `scene_core`, GPU code as `renderer_dx12`, and the Windows executable as `volumetrics_renderer`. Options use the project prefix: `VR_ENABLE_ASAN` and `VR_ENABLE_GPU_TESTS`; obsolete `CPPRJ_` options were removed. Shader edits regenerate the embedded source on the next build, so running the executable does not depend on the working directory containing a shader file.
+
+CPU tests are built by default (`BUILD_TESTING=ON`):
+
+```powershell
+ctest --test-dir out/build/debug --output-on-failure
+```
+
+The optional GPU test requires a working DirectX 12 adapter. It initializes the renderer in a hidden window, compiles shaders, draws multiple frames with sampler/culling changes, tests minimize/restore and resize, and checks for debug-layer errors when the layer is available:
+
+```powershell
+cmake --preset debug -DVR_ENABLE_GPU_TESTS=ON
+cmake --build --preset debug
+ctest --test-dir out/build/debug --output-on-failure
+```
+
+The earlier `debug-asan` build could not link because this MSVC installation lacks `clang_rt.asan_dynamic_runtime_thunk-x86_64.lib`. The refactor does not install that component, and ASan has not been reverified. Normal debug/release builds do not need it.
 
 | Control | Current behavior |
 | --- | --- |
@@ -116,11 +173,10 @@ The pyramid starts with 1x1 UVs, WRAP, and bilinear filtering. The cube uses poi
 
 ## Current handoff
 
-- **State:** project reset and roadmap established; no new renderer lesson has started.
+- **State:** project reset and the user-requested preparation refactor are complete; no new renderer lesson has started.
 - **Current block:** none. Milestone 1 is next when the learner explicitly asks to begin.
 - **Completed baseline:** the previous texture-coordinate, address-mode, filtering, and frame-resource safety questions were passed. Do not restart those lessons automatically.
-- **Changes in this reset:** fresh project README and agent guidance; removed legacy C++ exercises and the separate CPU-renderer demo; updated CMake source membership/project identity and applied the existing ASan option to the retained target.
-- **Retained source:** `src/directx_sandbox.cpp` must remain byte-for-byte unchanged during this reset.
-- **Verification:** `debug-directx` configure/build and `debug` configure/build pass for `directx_sandbox`; `git diff --check` passes. A SHA-256 comparison confirmed the retained source is byte-for-byte unchanged. `debug-asan` compiles but fails at link time because the selected MSVC installation lacks `clang_rt.asan_dynamic_runtime_thunk-x86_64.lib`. Release was not rechecked. Earlier shader compilation passed; no new visual check was performed, and T/M/F behavior remains independently unverified by the assistant.
-- **Questions:** none active, no question count selected. The roadmap/setup task does not start a quiz.
+- **Preparation changes:** replaced the single DirectX source with the platform/scene/math/assets/renderer/shader modules above; consolidated constant-buffer allocation, clarified ownership, added upload validation and regression checks, and updated the build targets. No roadmap rendering features were added.
+- **Verification:** `debug`, `debug-directx`, and `release` builds and CPU checks pass (geometry, checker layout, transforms, toggle edges, mouse yaw, movement, and reset). The `debug-directx` GPU smoke test passes, including runtime vertex/pixel shader compilation, draws across buffered frames, sampler/culling changes, minimize/restore, resizing, and a debug-layer error check. Extracted HLSL and primitive vertex/index arrays match the original source; `git diff --check` passes. No visual image comparison was performed. ASan retains the environment limitation described above.
+- **Questions:** none active, no question count selected. The user explicitly requested a preparation summary without questions; this is not a passed or skipped lesson.
 - **Next action on request:** outline milestone 1's focused blocks, then prepare its first block and begin its 1-10 question verification after explaining it.

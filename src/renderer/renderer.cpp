@@ -1,0 +1,461 @@
+#include "renderer/renderer.h"
+#include "renderer/dx12_helpers.h"
+#include <d3d12sdklayers.h>
+
+#include <exception>
+#include <stdexcept>
+#include <vector>
+
+namespace vr
+{
+bool Renderer::validate_debug_layer()
+{
+    wait_for_gpu();
+    ComPtr<ID3D12InfoQueue> messages;
+    if (FAILED(device_.As(&messages))) return false;
+    const UINT64 count = messages->GetNumStoredMessagesAllowedByRetrievalFilter();
+    for (UINT64 index = 0; index < count; ++index)
+    {
+        SIZE_T byte_count = 0;
+        throw_if_failed(messages->GetMessage(index, nullptr, &byte_count), "Failed to read debug message size.");
+        std::vector<std::uint8_t> storage(byte_count);
+        auto* message = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
+        throw_if_failed(messages->GetMessage(index, message, &byte_count), "Failed to read debug message.");
+        if (message->Severity == D3D12_MESSAGE_SEVERITY_ERROR ||
+            message->Severity == D3D12_MESSAGE_SEVERITY_CORRUPTION)
+        {
+            throw std::runtime_error(message->pDescription);
+        }
+    }
+    return true;
+}
+
+Renderer::~Renderer()
+{
+    if (fence_event_ != nullptr)
+    {
+        try
+        {
+            wait_for_gpu();
+        }
+        catch (const std::exception& error)
+        {
+            OutputDebugStringA(error.what());
+        }
+        CloseHandle(fence_event_);
+    }
+}
+
+void Renderer::initialize(HWND window)
+{
+    read_initial_window_size(window);
+    const ComPtr<IDXGIFactory4> factory = create_dxgi_factory_with_optional_debug_layer();
+    create_d3d12_device();
+    create_direct_command_queue();
+    create_swap_chain_for_window(factory.Get(), window);
+    frame_index_ = swap_chain_->GetCurrentBackBufferIndex();
+
+    create_window_size_dependent_resources();
+    create_command_recording_objects();
+    create_textured_lit_mesh_pipeline();
+    create_gpu_synchronization_objects();
+    create_scene_mesh_resources();
+    create_scene_draw_items();
+    create_scene_texture_resources();
+    create_scene_constant_buffers();
+}
+
+void Renderer::read_initial_window_size(HWND window)
+{
+    RECT client_rect{};
+    if (GetClientRect(window, &client_rect) == FALSE)
+    {
+        throw std::runtime_error("Failed to query window client size.");
+    }
+
+    const LONG client_width = client_rect.right - client_rect.left;
+    const LONG client_height = client_rect.bottom - client_rect.top;
+    current_width_ = client_width > 0 ? static_cast<UINT>(client_width) : window_width;
+    current_height_ = client_height > 0 ? static_cast<UINT>(client_height) : window_height;
+}
+
+ComPtr<IDXGIFactory4> Renderer::create_dxgi_factory_with_optional_debug_layer()
+{
+    UINT factory_flags = 0;
+
+#if defined(_DEBUG)
+    ComPtr<ID3D12Debug> debug_controller;
+    if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug_controller))))
+    {
+        debug_controller->EnableDebugLayer();
+        factory_flags |= DXGI_CREATE_FACTORY_DEBUG;
+    }
+#endif
+
+    ComPtr<IDXGIFactory4> factory;
+    throw_if_failed(
+        CreateDXGIFactory2(factory_flags, IID_PPV_ARGS(&factory)),
+        "Failed to create DXGI factory.");
+
+    return factory;
+}
+
+void Renderer::create_d3d12_device()
+{
+    throw_if_failed(
+        D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device_)),
+        "Failed to create DirectX 12 device.");
+}
+
+void Renderer::create_direct_command_queue()
+{
+    D3D12_COMMAND_QUEUE_DESC queue_desc{};
+    queue_desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    queue_desc.Flags = D3D12_COMMAND_QUEUE_FLAG_NONE;
+
+    throw_if_failed(
+        device_->CreateCommandQueue(&queue_desc, IID_PPV_ARGS(&command_queue_)),
+        "Failed to create command queue.");
+}
+
+void Renderer::create_swap_chain_for_window(IDXGIFactory4* factory, HWND window)
+{
+    DXGI_SWAP_CHAIN_DESC1 swap_chain_desc{};
+    swap_chain_desc.Width = current_width_;
+    swap_chain_desc.Height = current_height_;
+    swap_chain_desc.Format = back_buffer_format;
+    swap_chain_desc.SampleDesc.Count = 1;
+    swap_chain_desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    swap_chain_desc.BufferCount = frame_count;
+    swap_chain_desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+
+    ComPtr<IDXGISwapChain1> swap_chain;
+    throw_if_failed(
+        factory->CreateSwapChainForHwnd(
+            command_queue_.Get(),
+            window,
+            &swap_chain_desc,
+            nullptr,
+            nullptr,
+            &swap_chain),
+        "Failed to create swap chain.");
+
+    throw_if_failed(
+        factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER),
+        "Failed to configure DXGI window association.");
+
+    throw_if_failed(
+        swap_chain.As(&swap_chain_),
+        "Failed to query swap chain interface.");
+}
+
+void Renderer::create_window_size_dependent_resources()
+{
+    create_render_targets();
+    create_depth_stencil();
+    update_viewport_and_scissor();
+}
+
+void Renderer::create_gpu_synchronization_objects()
+{
+    create_fence();
+}
+
+void Renderer::render(const InputState& input)
+{
+    if (is_minimized_)
+    {
+        return;
+    }
+
+    wait_for_current_frame_resources();
+
+    throw_if_failed(
+        current_frame_resources().command_allocator->Reset(),
+        "Failed to reset command allocator.");
+
+    throw_if_failed(
+        command_list_->Reset(current_frame_resources().command_allocator.Get(), nullptr),
+        "Failed to reset command list.");
+
+    D3D12_RESOURCE_BARRIER to_render_target = transition_barrier(
+        render_targets_[frame_index_].Get(),
+        D3D12_RESOURCE_STATE_PRESENT,
+        D3D12_RESOURCE_STATE_RENDER_TARGET);
+    command_list_->ResourceBarrier(1, &to_render_target);
+
+    D3D12_CPU_DESCRIPTOR_HANDLE render_target_view = current_render_target_view();
+    D3D12_CPU_DESCRIPTOR_HANDLE depth_stencil_view = current_depth_stencil_view();
+    command_list_->OMSetRenderTargets(1, &render_target_view, FALSE, &depth_stencil_view);
+
+    constexpr float clear_color[] = {0.0f, 0.25f, 0.85f, 1.0f};
+    command_list_->ClearRenderTargetView(render_target_view, clear_color, 0, nullptr);
+    command_list_->ClearDepthStencilView(depth_stencil_view, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+
+    scene_.update(input);
+    update_draw_constants();
+    command_list_->SetGraphicsRootSignature(root_signature_.Get());
+    ID3D12DescriptorHeap* shader_visible_heaps[] = {srv_heap_.Get()};
+    command_list_->SetDescriptorHeaps(1, shader_visible_heaps);
+    command_list_->SetGraphicsRootDescriptorTable(2, srv_heap_->GetGPUDescriptorHandleForHeapStart());
+    command_list_->SetPipelineState(current_pipeline_state());
+    command_list_->RSSetViewports(1, &viewport_);
+    command_list_->RSSetScissorRects(1, &scissor_rect_);
+    command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    command_list_->SetGraphicsRootConstantBufferView(
+        1,
+        current_frame_resources().frame_constant_buffer->GetGPUVirtualAddress());
+    const D3D12_GPU_VIRTUAL_ADDRESS draw_constant_base =
+        current_frame_resources().draw_constant_buffer->GetGPUVirtualAddress();
+    for (const DrawItem& draw_item : draw_items_)
+    {
+        const MeshGeometry& mesh = *draw_item.mesh;
+        command_list_->IASetVertexBuffers(0, 1, &mesh.vertex_buffer_view);
+        command_list_->IASetIndexBuffer(&mesh.index_buffer_view);
+        command_list_->SetGraphicsRootConstantBufferView(
+            0,
+            draw_constant_base +
+                (static_cast<D3D12_GPU_VIRTUAL_ADDRESS>(draw_item.draw_constant_index) * draw_constant_stride));
+        command_list_->DrawIndexedInstanced(mesh.index_count, 1, 0, 0, 0);
+    }
+
+    D3D12_RESOURCE_BARRIER to_present = transition_barrier(
+        render_targets_[frame_index_].Get(),
+        D3D12_RESOURCE_STATE_RENDER_TARGET,
+        D3D12_RESOURCE_STATE_PRESENT);
+    command_list_->ResourceBarrier(1, &to_present);
+
+    throw_if_failed(command_list_->Close(), "Failed to close command list.");
+
+    ID3D12CommandList* command_lists[] = {command_list_.Get()};
+    command_queue_->ExecuteCommandLists(1, command_lists);
+
+    signal_current_frame_resources();
+    throw_if_failed(swap_chain_->Present(1, 0), "Failed to present swap chain.");
+    frame_index_ = swap_chain_->GetCurrentBackBufferIndex();
+}
+
+void Renderer::resize(UINT width, UINT height)
+{
+    if (width == 0 || height == 0)
+    {
+        is_minimized_ = true;
+        return;
+    }
+
+    is_minimized_ = false;
+
+    if (width == current_width_ && height == current_height_)
+    {
+        return;
+    }
+
+    wait_for_gpu();
+
+    for (ComPtr<ID3D12Resource>& render_target : render_targets_)
+    {
+        render_target.Reset();
+    }
+    depth_stencil_.Reset();
+
+    throw_if_failed(
+        swap_chain_->ResizeBuffers(frame_count, width, height, back_buffer_format, 0),
+        "Failed to resize swap-chain buffers.");
+
+    frame_index_ = swap_chain_->GetCurrentBackBufferIndex();
+    current_width_ = width;
+    current_height_ = height;
+
+    create_render_targets();
+    create_depth_stencil();
+    update_viewport_and_scissor();
+}
+
+void Renderer::create_render_targets()
+{
+    D3D12_DESCRIPTOR_HEAP_DESC rtv_heap_desc{};
+    rtv_heap_desc.NumDescriptors = frame_count;
+    rtv_heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    rtv_heap_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+
+    throw_if_failed(
+        device_->CreateDescriptorHeap(&rtv_heap_desc, IID_PPV_ARGS(&rtv_heap_)),
+        "Failed to create render-target-view heap.");
+
+    rtv_descriptor_size_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv_handle = rtv_heap_->GetCPUDescriptorHandleForHeapStart();
+    for (UINT index = 0; index < frame_count; ++index)
+    {
+        throw_if_failed(
+            swap_chain_->GetBuffer(index, IID_PPV_ARGS(&render_targets_[index])),
+            "Failed to get swap-chain back buffer.");
+
+        device_->CreateRenderTargetView(render_targets_[index].Get(), nullptr, rtv_handle);
+        rtv_handle.ptr += rtv_descriptor_size_;
+    }
+}
+
+void Renderer::create_depth_stencil()
+{
+    D3D12_DESCRIPTOR_HEAP_DESC dsv_heap_desc{};
+    dsv_heap_desc.NumDescriptors = 1;
+    dsv_heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
+    dsv_heap_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+
+    throw_if_failed(
+        device_->CreateDescriptorHeap(&dsv_heap_desc, IID_PPV_ARGS(&dsv_heap_)),
+        "Failed to create depth-stencil-view heap.");
+
+    D3D12_HEAP_PROPERTIES heap_properties{};
+    heap_properties.Type = D3D12_HEAP_TYPE_DEFAULT;
+    heap_properties.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_UNKNOWN;
+    heap_properties.MemoryPoolPreference = D3D12_MEMORY_POOL_UNKNOWN;
+    heap_properties.CreationNodeMask = 1;
+    heap_properties.VisibleNodeMask = 1;
+
+    D3D12_RESOURCE_DESC depth_desc{};
+    depth_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    depth_desc.Alignment = 0;
+    depth_desc.Width = current_width_;
+    depth_desc.Height = current_height_;
+    depth_desc.DepthOrArraySize = 1;
+    depth_desc.MipLevels = 1;
+    depth_desc.Format = depth_buffer_format;
+    depth_desc.SampleDesc.Count = 1;
+    depth_desc.SampleDesc.Quality = 0;
+    depth_desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+    depth_desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+
+    D3D12_CLEAR_VALUE optimized_clear{};
+    optimized_clear.Format = depth_buffer_format;
+    optimized_clear.DepthStencil.Depth = 1.0f;
+    optimized_clear.DepthStencil.Stencil = 0;
+
+    throw_if_failed(
+        device_->CreateCommittedResource(
+            &heap_properties,
+            D3D12_HEAP_FLAG_NONE,
+            &depth_desc,
+            D3D12_RESOURCE_STATE_DEPTH_WRITE,
+            &optimized_clear,
+            IID_PPV_ARGS(&depth_stencil_)),
+        "Failed to create depth-stencil buffer.");
+
+    D3D12_DEPTH_STENCIL_VIEW_DESC dsv_desc{};
+    dsv_desc.Format = depth_buffer_format;
+    dsv_desc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+    dsv_desc.Flags = D3D12_DSV_FLAG_NONE;
+
+    device_->CreateDepthStencilView(depth_stencil_.Get(), &dsv_desc, current_depth_stencil_view());
+}
+
+void Renderer::create_command_recording_objects()
+{
+    for (UINT index = 0; index < frame_count; ++index)
+    {
+        throw_if_failed(
+            device_->CreateCommandAllocator(
+                D3D12_COMMAND_LIST_TYPE_DIRECT,
+                IID_PPV_ARGS(&frame_resources_[index].command_allocator)),
+            "Failed to create command allocator.");
+    }
+
+    throw_if_failed(
+        device_->CreateCommandList(
+            0,
+            D3D12_COMMAND_LIST_TYPE_DIRECT,
+            current_frame_resources().command_allocator.Get(),
+            nullptr,
+            IID_PPV_ARGS(&command_list_)),
+        "Failed to create command list.");
+
+    throw_if_failed(command_list_->Close(), "Failed to close initial command list.");
+}
+
+void Renderer::update_viewport_and_scissor()
+{
+    viewport_.TopLeftX = 0.0f;
+    viewport_.TopLeftY = 0.0f;
+    viewport_.Width = static_cast<float>(current_width_);
+    viewport_.Height = static_cast<float>(current_height_);
+    viewport_.MinDepth = 0.0f;
+    viewport_.MaxDepth = 1.0f;
+
+    scissor_rect_.left = 0;
+    scissor_rect_.top = 0;
+    scissor_rect_.right = static_cast<LONG>(current_width_);
+    scissor_rect_.bottom = static_cast<LONG>(current_height_);
+}
+
+void Renderer::create_fence()
+{
+    throw_if_failed(device_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)), "Failed to create fence.");
+    next_fence_value_ = 1;
+
+    fence_event_ = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+    if (fence_event_ == nullptr)
+    {
+        throw std::runtime_error("Failed to create fence event.");
+    }
+}
+
+void Renderer::wait_for_gpu()
+{
+    const std::uint64_t value_to_wait_for = next_fence_value_;
+    throw_if_failed(command_queue_->Signal(fence_.Get(), value_to_wait_for), "Failed to signal fence.");
+    ++next_fence_value_;
+
+    wait_for_fence_value(value_to_wait_for);
+}
+
+void Renderer::signal_current_frame_resources()
+{
+    FrameResources& frame_resources = current_frame_resources();
+    frame_resources.fence_value = next_fence_value_;
+    throw_if_failed(command_queue_->Signal(fence_.Get(), frame_resources.fence_value), "Failed to signal frame fence.");
+    ++next_fence_value_;
+}
+
+void Renderer::wait_for_current_frame_resources()
+{
+    const std::uint64_t value_to_wait_for = current_frame_resources().fence_value;
+    if (value_to_wait_for != 0)
+    {
+        wait_for_fence_value(value_to_wait_for);
+    }
+}
+
+void Renderer::wait_for_fence_value(std::uint64_t value_to_wait_for)
+{
+    if (fence_->GetCompletedValue() < value_to_wait_for)
+    {
+        throw_if_failed(
+            fence_->SetEventOnCompletion(value_to_wait_for, fence_event_),
+            "Failed to set fence completion event.");
+        WaitForSingleObject(fence_event_, INFINITE);
+    }
+}
+
+D3D12_CPU_DESCRIPTOR_HANDLE Renderer::current_render_target_view() const
+{
+    D3D12_CPU_DESCRIPTOR_HANDLE handle = rtv_heap_->GetCPUDescriptorHandleForHeapStart();
+    handle.ptr += static_cast<SIZE_T>(frame_index_) * rtv_descriptor_size_;
+    return handle;
+}
+
+D3D12_CPU_DESCRIPTOR_HANDLE Renderer::current_depth_stencil_view() const
+{
+    return dsv_heap_->GetCPUDescriptorHandleForHeapStart();
+}
+
+FrameResources& Renderer::current_frame_resources()
+{
+    return frame_resources_[frame_index_];
+}
+
+const FrameResources& Renderer::current_frame_resources() const
+{
+    return frame_resources_[frame_index_];
+}
+}

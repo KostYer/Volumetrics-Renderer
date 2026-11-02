@@ -1,0 +1,236 @@
+#include "renderer/renderer.h"
+#include "renderer/dx12_helpers.h"
+#include "scene_shader_source.h"
+
+#include <climits>
+#include <stdexcept>
+#include <string>
+
+namespace vr
+{
+namespace
+{
+D3D12_BLEND_DESC default_blend_state()
+{
+    D3D12_BLEND_DESC blend{};
+    blend.AlphaToCoverageEnable = FALSE;
+    blend.IndependentBlendEnable = FALSE;
+
+    D3D12_RENDER_TARGET_BLEND_DESC target{};
+    target.BlendEnable = FALSE;
+    target.LogicOpEnable = FALSE;
+    target.SrcBlend = D3D12_BLEND_ONE;
+    target.DestBlend = D3D12_BLEND_ZERO;
+    target.BlendOp = D3D12_BLEND_OP_ADD;
+    target.SrcBlendAlpha = D3D12_BLEND_ONE;
+    target.DestBlendAlpha = D3D12_BLEND_ZERO;
+    target.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+    target.LogicOp = D3D12_LOGIC_OP_NOOP;
+    target.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+
+    for (D3D12_RENDER_TARGET_BLEND_DESC& render_target : blend.RenderTarget)
+    {
+        render_target = target;
+    }
+
+    return blend;
+}
+
+D3D12_RASTERIZER_DESC rasterizer_state(D3D12_CULL_MODE cull_mode)
+{
+    D3D12_RASTERIZER_DESC rasterizer{};
+    rasterizer.FillMode = D3D12_FILL_MODE_SOLID;
+    rasterizer.CullMode = cull_mode;
+    rasterizer.FrontCounterClockwise = FALSE;
+    rasterizer.DepthBias = D3D12_DEFAULT_DEPTH_BIAS;
+    rasterizer.DepthBiasClamp = D3D12_DEFAULT_DEPTH_BIAS_CLAMP;
+    rasterizer.SlopeScaledDepthBias = D3D12_DEFAULT_SLOPE_SCALED_DEPTH_BIAS;
+    rasterizer.DepthClipEnable = TRUE;
+    rasterizer.MultisampleEnable = FALSE;
+    rasterizer.AntialiasedLineEnable = FALSE;
+    rasterizer.ForcedSampleCount = 0;
+    rasterizer.ConservativeRaster = D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF;
+    return rasterizer;
+}
+
+D3D12_DEPTH_STENCIL_DESC enabled_depth_stencil_state()
+{
+    D3D12_DEPTH_STENCIL_DESC depth_stencil{};
+    depth_stencil.DepthEnable = TRUE;
+    depth_stencil.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+    depth_stencil.DepthFunc = D3D12_COMPARISON_FUNC_LESS;
+    depth_stencil.StencilEnable = FALSE;
+    depth_stencil.StencilReadMask = D3D12_DEFAULT_STENCIL_READ_MASK;
+    depth_stencil.StencilWriteMask = D3D12_DEFAULT_STENCIL_WRITE_MASK;
+    return depth_stencil;
+}
+
+constexpr std::array<D3D12_INPUT_ELEMENT_DESC, 4> vertex_input_layout()
+{
+    return {{
+        {
+            "POSITION",
+            0,
+            DXGI_FORMAT_R32G32B32_FLOAT,
+            0,
+            offsetof(Vertex, position),
+            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
+            0,
+        },
+        {
+            "NORMAL",
+            0,
+            DXGI_FORMAT_R32G32B32_FLOAT,
+            0,
+            offsetof(Vertex, normal),
+            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
+            0,
+        },
+        {
+            "TEXCOORD",
+            0,
+            DXGI_FORMAT_R32G32_FLOAT,
+            0,
+            offsetof(Vertex, uv),
+            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
+            0,
+        },
+        {
+            "COLOR",
+            0,
+            DXGI_FORMAT_R32G32B32A32_FLOAT,
+            0,
+            offsetof(Vertex, color),
+            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
+            0,
+        },
+    }};
+}
+}
+
+void Renderer::create_textured_lit_mesh_pipeline()
+{
+    const char* shader_source = scene_shader_source;
+
+    const ComPtr<ID3DBlob> vertex_shader = compile_shader(shader_source, "vertex_main", "vs_5_0");
+    const ComPtr<ID3DBlob> pixel_shader = compile_shader(shader_source, "pixel_main", "ps_5_0");
+
+    D3D12_DESCRIPTOR_RANGE srv_range{};
+    srv_range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    srv_range.NumDescriptors = 1;
+    srv_range.BaseShaderRegister = 0;
+    srv_range.RegisterSpace = 0;
+    srv_range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+    D3D12_ROOT_PARAMETER root_parameters[3]{};
+    root_parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    root_parameters[0].Descriptor.ShaderRegister = 0;
+    root_parameters[0].Descriptor.RegisterSpace = 0;
+    root_parameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    root_parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    root_parameters[1].Descriptor.ShaderRegister = 1;
+    root_parameters[1].Descriptor.RegisterSpace = 0;
+    root_parameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    root_parameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    root_parameters[2].DescriptorTable.NumDescriptorRanges = 1;
+    root_parameters[2].DescriptorTable.pDescriptorRanges = &srv_range;
+    root_parameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    D3D12_STATIC_SAMPLER_DESC sampler_desc{};
+    sampler_desc.Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
+    sampler_desc.AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    sampler_desc.AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    sampler_desc.AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    sampler_desc.MipLODBias = 0.0f;
+    sampler_desc.MaxAnisotropy = 1;
+    sampler_desc.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+    sampler_desc.BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_BLACK;
+    sampler_desc.MinLOD = 0.0f;
+    sampler_desc.MaxLOD = D3D12_FLOAT32_MAX;
+    sampler_desc.ShaderRegister = 0;
+    sampler_desc.RegisterSpace = 0;
+    sampler_desc.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    // Create each address/filter combination once. Per-draw flags select
+    // the sampler without modifying any static sampler after creation.
+    D3D12_STATIC_SAMPLER_DESC samplers[] = {sampler_desc, sampler_desc, sampler_desc, sampler_desc};
+    samplers[1].ShaderRegister = 1;
+    samplers[1].AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    samplers[1].AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    samplers[1].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    samplers[2].ShaderRegister = 2;
+    samplers[2].Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+    samplers[3] = samplers[1];
+    samplers[3].ShaderRegister = 3;
+    samplers[3].Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+
+    D3D12_ROOT_SIGNATURE_DESC root_signature_desc{};
+    root_signature_desc.NumParameters = static_cast<UINT>(sizeof(root_parameters) / sizeof(root_parameters[0]));
+    root_signature_desc.pParameters = root_parameters;
+    root_signature_desc.NumStaticSamplers = static_cast<UINT>(sizeof(samplers) / sizeof(samplers[0]));
+    root_signature_desc.pStaticSamplers = samplers;
+    root_signature_desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+
+    ComPtr<ID3DBlob> serialized_root_signature;
+    ComPtr<ID3DBlob> root_signature_errors;
+    const HRESULT serialize_result = D3D12SerializeRootSignature(
+        &root_signature_desc,
+        D3D_ROOT_SIGNATURE_VERSION_1,
+        &serialized_root_signature,
+        &root_signature_errors);
+
+    if (FAILED(serialize_result))
+    {
+        std::string message = "Failed to serialize root signature.";
+        if (root_signature_errors)
+        {
+            message += "\n";
+            message += static_cast<const char*>(root_signature_errors->GetBufferPointer());
+        }
+
+        throw std::runtime_error(message);
+    }
+
+    throw_if_failed(
+        device_->CreateRootSignature(
+            0,
+            serialized_root_signature->GetBufferPointer(),
+            serialized_root_signature->GetBufferSize(),
+            IID_PPV_ARGS(&root_signature_)),
+        "Failed to create root signature.");
+
+    constexpr std::array<D3D12_INPUT_ELEMENT_DESC, 4> input_elements = vertex_input_layout();
+
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline_desc{};
+    pipeline_desc.pRootSignature = root_signature_.Get();
+    pipeline_desc.VS = D3D12_SHADER_BYTECODE{vertex_shader->GetBufferPointer(), vertex_shader->GetBufferSize()};
+    pipeline_desc.PS = D3D12_SHADER_BYTECODE{pixel_shader->GetBufferPointer(), pixel_shader->GetBufferSize()};
+    pipeline_desc.BlendState = default_blend_state();
+    pipeline_desc.SampleMask = UINT_MAX;
+    pipeline_desc.RasterizerState = rasterizer_state(D3D12_CULL_MODE_BACK);
+    pipeline_desc.DepthStencilState = enabled_depth_stencil_state();
+    pipeline_desc.InputLayout = D3D12_INPUT_LAYOUT_DESC{
+        input_elements.data(),
+        static_cast<UINT>(input_elements.size()),
+    };
+    pipeline_desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    pipeline_desc.NumRenderTargets = 1;
+    pipeline_desc.RTVFormats[0] = back_buffer_format;
+    pipeline_desc.DSVFormat = depth_buffer_format;
+    pipeline_desc.SampleDesc.Count = 1;
+
+    throw_if_failed(
+        device_->CreateGraphicsPipelineState(&pipeline_desc, IID_PPV_ARGS(&back_cull_pipeline_state_)),
+        "Failed to create back-cull graphics pipeline state.");
+
+    pipeline_desc.RasterizerState = rasterizer_state(D3D12_CULL_MODE_NONE);
+    throw_if_failed(
+        device_->CreateGraphicsPipelineState(&pipeline_desc, IID_PPV_ARGS(&no_cull_pipeline_state_)),
+        "Failed to create no-cull graphics pipeline state.");
+}
+
+ID3D12PipelineState* Renderer::current_pipeline_state() const
+{
+    return scene_.back_face_culling_enabled() ? back_cull_pipeline_state_.Get() : no_cull_pipeline_state_.Get();
+}
+}

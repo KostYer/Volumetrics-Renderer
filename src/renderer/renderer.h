@@ -1,0 +1,111 @@
+#pragma once
+
+#include "renderer/gpu_types.h"
+
+#include <array>
+#include <cstdint>
+
+namespace vr
+{
+// Owns GPU resources. DrawItem pointers borrow mesh members, so this object
+// intentionally cannot be copied or moved.
+class Renderer
+{
+public:
+    Renderer() = default;
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+    Renderer(Renderer&&) = delete;
+    Renderer& operator=(Renderer&&) = delete;
+    ~Renderer();
+    void initialize(HWND window);
+    void render(const InputState& input);
+    void resize(UINT width, UINT height);
+    // Returns false when the debug layer is unavailable; throws on recorded errors.
+    bool validate_debug_layer();
+
+private:
+    void read_initial_window_size(HWND window);
+    ComPtr<IDXGIFactory4> create_dxgi_factory_with_optional_debug_layer();
+    void create_d3d12_device();
+    void create_direct_command_queue();
+    void create_swap_chain_for_window(IDXGIFactory4* factory, HWND window);
+    void create_window_size_dependent_resources();
+    void create_scene_mesh_resources();
+    void create_scene_draw_items();
+    void create_scene_texture_resources();
+    void create_scene_constant_buffers();
+    void create_gpu_synchronization_objects();
+    void create_render_targets();
+    void create_depth_stencil();
+    void create_command_recording_objects();
+    void create_textured_lit_mesh_pipeline();
+    void update_viewport_and_scissor();
+    MeshGeometry upload_mesh_geometry(const MeshData& data);
+    void create_checker_texture();
+    ComPtr<ID3D12Resource> upload_texture_2d(
+        const std::uint32_t* pixels,
+        UINT width,
+        UINT height,
+        DXGI_FORMAT format);
+    void create_texture_srv(ID3D12Resource* texture);
+    void create_frame_constant_buffers();
+    void create_draw_constant_buffers();
+    void update_draw_constants();
+    FrameShaderConstants make_frame_shader_constants(const CameraFrame& frame) const;
+    DrawConstants make_draw_constants(
+        const ObjectTransform& object,
+        const float (&color_tint)[4],
+        const float (&uv_scale_offset)[4],
+        bool use_clamp_sampler,
+        bool use_linear_filter) const;
+    void write_frame_constants(const CameraFrame& frame);
+    void write_draw_constants(
+        UINT draw_index,
+        const ObjectTransform& object,
+        const float (&color_tint)[4],
+        const float (&uv_scale_offset)[4],
+        bool use_clamp_sampler,
+        bool use_linear_filter);
+    ID3D12PipelineState* current_pipeline_state() const;
+    void create_fence();
+    void wait_for_gpu();
+    void signal_current_frame_resources();
+    void wait_for_current_frame_resources();
+    void wait_for_fence_value(std::uint64_t value_to_wait_for);
+    D3D12_CPU_DESCRIPTOR_HANDLE current_render_target_view() const;
+    D3D12_CPU_DESCRIPTOR_HANDLE current_depth_stencil_view() const;
+    FrameResources& current_frame_resources();
+    const FrameResources& current_frame_resources() const;
+    void create_mapped_constant_buffer(UINT64 byte_count, ComPtr<ID3D12Resource>& buffer, std::uint8_t*& mapped_bytes);
+
+    ComPtr<ID3D12Device> device_;
+    ComPtr<ID3D12CommandQueue> command_queue_;
+    ComPtr<IDXGISwapChain3> swap_chain_;
+    ComPtr<ID3D12DescriptorHeap> rtv_heap_;
+    ComPtr<ID3D12DescriptorHeap> dsv_heap_;
+    ComPtr<ID3D12DescriptorHeap> srv_heap_;
+    std::array<ComPtr<ID3D12Resource>, frame_count> render_targets_;
+    ComPtr<ID3D12Resource> depth_stencil_;
+    std::array<FrameResources, frame_count> frame_resources_;
+    ComPtr<ID3D12GraphicsCommandList> command_list_;
+    ComPtr<ID3D12RootSignature> root_signature_;
+    ComPtr<ID3D12PipelineState> back_cull_pipeline_state_;
+    ComPtr<ID3D12PipelineState> no_cull_pipeline_state_;
+    MeshGeometry cube_mesh_;
+    MeshGeometry pyramid_mesh_;
+    std::array<DrawItem, draw_count> draw_items_{};
+    ComPtr<ID3D12Resource> checker_texture_;
+    ComPtr<ID3D12Fence> fence_;
+    D3D12_VIEWPORT viewport_{};
+    D3D12_RECT scissor_rect_{};
+    HANDLE fence_event_ = nullptr;
+    std::uint64_t next_fence_value_ = 0;
+    UINT frame_index_ = 0;
+    UINT current_width_ = window_width;
+    UINT current_height_ = window_height;
+    UINT rtv_descriptor_size_ = 0;
+    bool is_minimized_ = false;
+    Scene scene_;
+};
+}
