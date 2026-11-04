@@ -18,6 +18,19 @@ bool near(float a, float b)
     return std::abs(a - b) < 0.0001f;
 }
 
+void check_projection_proportions(float width, float height)
+{
+    const vr::CameraFrame frame{{{0, 0, 0}, 0}, 1.15f, 0.25f, -0.10f};
+    const auto projection = vr::make_projection_matrix(frame, width / height);
+    // Project equal horizontal/vertical world-space edges at the same depth.
+    // After perspective divide and viewport mapping, their pixel lengths must match.
+    constexpr float depth = 3.0f;
+    const float horizontal_pixels = projection.m[0][0] / depth * width * 0.5f;
+    const float vertical_pixels = projection.m[1][1] / depth * height * 0.5f;
+    require(near(horizontal_pixels, vertical_pixels), "Projection stretches equal world-space edges");
+    require(near(projection.m[1][1], frame.projection_scale), "Resize changed vertical framing");
+}
+
 void check_mesh(const vr::MeshData& mesh, std::size_t vertices, std::size_t indices)
 {
     require(mesh.vertices.size() == vertices && mesh.indices.size() == indices,
@@ -31,6 +44,11 @@ int main()
 {
     try
     {
+        check_projection_proportions(960, 540);
+        check_projection_proportions(1200, 400);
+        check_projection_proportions(400, 900);
+        check_projection_proportions(600, 600);
+
         check_mesh(vr::make_cube_mesh(), 24, 36);
         check_mesh(vr::make_pyramid_mesh(), 16, 18);
         const auto checker = vr::make_checker_pixels(17, 9);

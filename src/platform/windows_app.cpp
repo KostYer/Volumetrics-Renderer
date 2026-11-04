@@ -1,4 +1,5 @@
 #include "renderer/renderer.h"
+#include "platform/window_aspect.h"
 
 #include <exception>
 #include <stdexcept>
@@ -64,6 +65,14 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
     }
     switch (message)
     {
+    case WM_SIZING:
+        constrain_window_sizing(window, w_param, *reinterpret_cast<RECT*>(l_param),
+            {static_cast<LONG>(window_width), static_cast<LONG>(window_height)});
+        return TRUE;
+    case WM_GETMINMAXINFO:
+        constrain_window_limits(window, *reinterpret_cast<MINMAXINFO*>(l_param),
+            {static_cast<LONG>(window_width), static_cast<LONG>(window_height)});
+        return 0;
     case WM_SIZE:
         if (state != nullptr && state->renderer != nullptr)
         {

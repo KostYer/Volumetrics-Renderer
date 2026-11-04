@@ -17,7 +17,7 @@ struct CameraState
 struct CameraFrame
 {
     CameraState camera;
-    float projection_scale;
+    float projection_scale; // Vertical projection scale; horizontal scale also uses viewport aspect.
     float depth_bias;
     float depth_scale;
 };
@@ -27,9 +27,10 @@ struct Mat4
     float m[4][4];
 };
 
-// Preserve the existing row storage and projection convention during extraction.
+// Row storage with column-vector transforms.
 Mat4 multiply(Mat4 a, Mat4 b);
 Mat4 make_model_matrix(const ObjectTransform& object);
-Mat4 make_projection_matrix(const CameraFrame& frame);
+// aspect_ratio is the positive viewport width / height.
+Mat4 make_projection_matrix(const CameraFrame& frame, float aspect_ratio);
 Mat4 make_view_matrix(const CameraState& camera);
 }

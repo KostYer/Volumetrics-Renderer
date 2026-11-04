@@ -34,6 +34,16 @@ int main()
         renderer.resize(640, 360);
         for (int frame = 0; frame < 4; ++frame) renderer.render({});
         renderer.resize(640, 360);
+        renderer.resize(1200, 400);
+        for (int frame = 0; frame < 4; ++frame) renderer.render({});
+        renderer.resize(400, 900);
+        for (int frame = 0; frame < 4; ++frame) renderer.render({});
+        renderer.resize(600, 600);
+        for (int frame = 0; frame < 4; ++frame) renderer.render({});
+        renderer.resize(0, 0);
+        renderer.render({});
+        renderer.resize(600, 600); // Restore at the same size as before minimizing.
+        renderer.render({});
         renderer.resize(960, 540);
         for (int frame = 0; frame < 4; ++frame) renderer.render({});
         std::cout << "Initialization, runtime shaders, draws, minimize/restore and resize passed.\n";

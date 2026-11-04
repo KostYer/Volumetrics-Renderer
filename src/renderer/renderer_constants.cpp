@@ -18,7 +18,8 @@ void Renderer::update_draw_constants()
 FrameShaderConstants Renderer::make_frame_shader_constants(const CameraFrame& frame) const
 {
     const Mat4 view = make_view_matrix(frame.camera);
-    const Mat4 projection = make_projection_matrix(frame);
+    const float aspect_ratio = static_cast<float>(current_width_) / static_cast<float>(current_height_);
+    const Mat4 projection = make_projection_matrix(frame, aspect_ratio);
     const Mat4 view_projection = multiply(projection, view);
 
     FrameShaderConstants constants{};
