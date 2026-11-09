@@ -36,8 +36,12 @@ private:
     void create_scene_texture_resources();
     void create_scene_constant_buffers();
     void create_gpu_synchronization_objects();
+    void add_desaturate_texture();
+    void create_srv_heap();
+    void prepare_rtv_heap();
     void create_render_targets();
     void create_depth_stencil();
+    void create_desaturate_rt();
     void create_command_recording_objects();
     void create_textured_lit_mesh_pipeline();
     void update_viewport_and_scissor();
@@ -75,6 +79,8 @@ private:
     void wait_for_fence_value(std::uint64_t value_to_wait_for);
     D3D12_CPU_DESCRIPTOR_HANDLE current_render_target_view() const;
     D3D12_CPU_DESCRIPTOR_HANDLE current_depth_stencil_view() const;
+    D3D12_CPU_DESCRIPTOR_HANDLE current_full_screen_render_target_view() const;
+    
     FrameResources& current_frame_resources();
     const FrameResources& current_frame_resources() const;
     void create_mapped_constant_buffer(UINT64 byte_count, ComPtr<ID3D12Resource>& buffer, std::uint8_t*& mapped_bytes);
@@ -87,6 +93,7 @@ private:
     ComPtr<ID3D12DescriptorHeap> srv_heap_;
     std::array<ComPtr<ID3D12Resource>, frame_count> render_targets_;
     ComPtr<ID3D12Resource> depth_stencil_;
+    ComPtr<ID3D12Resource> desaturate_rt_;
     std::array<FrameResources, frame_count> frame_resources_;
     ComPtr<ID3D12GraphicsCommandList> command_list_;
     ComPtr<ID3D12RootSignature> root_signature_;

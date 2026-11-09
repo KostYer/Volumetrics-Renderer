@@ -61,7 +61,7 @@ void Renderer::initialize(HWND window)
     create_gpu_synchronization_objects();
     create_scene_mesh_resources();
     create_scene_draw_items();
-    create_scene_texture_resources();
+    create_scene_texture_resources(); // must be after create_window_size_dependent_resources because of desaturate texutre timing // TODO: refactor this
     create_scene_constant_buffers();
 }
 
@@ -153,6 +153,7 @@ void Renderer::create_window_size_dependent_resources()
 {
     create_render_targets();
     create_depth_stencil();
+    create_desaturate_rt();
     update_viewport_and_scissor();
 }
 
@@ -186,11 +187,16 @@ void Renderer::render(const InputState& input)
 
     D3D12_CPU_DESCRIPTOR_HANDLE render_target_view = current_render_target_view();
     D3D12_CPU_DESCRIPTOR_HANDLE depth_stencil_view = current_depth_stencil_view();
-    command_list_->OMSetRenderTargets(1, &render_target_view, FALSE, &depth_stencil_view);
+    D3D12_CPU_DESCRIPTOR_HANDLE full_screen_render_target_view = current_full_screen_render_target_view();
+    
+ 
+    command_list_->OMSetRenderTargets(1, &full_screen_render_target_view, FALSE, &depth_stencil_view);
 
     constexpr float clear_color[] = {0.0f, 0.25f, 0.85f, 1.0f};
     command_list_->ClearRenderTargetView(render_target_view, clear_color, 0, nullptr);
     command_list_->ClearDepthStencilView(depth_stencil_view, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+    
+    command_list_->ClearRenderTargetView(full_screen_render_target_view, clear_color, 0, nullptr);
 
     scene_.update(input);
     update_draw_constants();
@@ -218,7 +224,7 @@ void Renderer::render(const InputState& input)
                 (static_cast<D3D12_GPU_VIRTUAL_ADDRESS>(draw_item.draw_constant_index) * draw_constant_stride));
         command_list_->DrawIndexedInstanced(mesh.index_count, 1, 0, 0, 0);
     }
-
+     //i think here should be the full screen effect be added
     D3D12_RESOURCE_BARRIER to_present = transition_barrier(
         render_targets_[frame_index_].Get(),
         D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -268,22 +274,23 @@ void Renderer::resize(UINT width, UINT height)
 
     create_render_targets();
     create_depth_stencil();
+    create_desaturate_rt();
     update_viewport_and_scissor();
 }
-
+    
 void Renderer::create_render_targets()
 {
     D3D12_DESCRIPTOR_HEAP_DESC rtv_heap_desc{};
-    rtv_heap_desc.NumDescriptors = frame_count;
+    rtv_heap_desc.NumDescriptors = frame_count + 1;
     rtv_heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
     rtv_heap_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
 
     throw_if_failed(
         device_->CreateDescriptorHeap(&rtv_heap_desc, IID_PPV_ARGS(&rtv_heap_)),
         "Failed to create render-target-view heap.");
-
+    
     rtv_descriptor_size_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-
+    
     D3D12_CPU_DESCRIPTOR_HANDLE rtv_handle = rtv_heap_->GetCPUDescriptorHandleForHeapStart();
     for (UINT index = 0; index < frame_count; ++index)
     {
@@ -349,6 +356,56 @@ void Renderer::create_depth_stencil()
 
     device_->CreateDepthStencilView(depth_stencil_.Get(), &dsv_desc, current_depth_stencil_view());
 }
+    
+    
+ 
+void Renderer::create_desaturate_rt()
+{
+    D3D12_HEAP_PROPERTIES heap_properties{};
+    heap_properties.Type = D3D12_HEAP_TYPE_DEFAULT;
+    heap_properties.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_UNKNOWN;
+    heap_properties.MemoryPoolPreference = D3D12_MEMORY_POOL_UNKNOWN;
+    heap_properties.CreationNodeMask = 1;
+    heap_properties.VisibleNodeMask = 1;
+
+    D3D12_RESOURCE_DESC color_desc {};
+    color_desc .Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    color_desc .Alignment = 0;
+    color_desc .Width = current_width_;
+    color_desc .Height = current_height_;
+    color_desc .DepthOrArraySize = 1;
+    color_desc .MipLevels = 1;
+    color_desc .Format = back_buffer_format;
+    color_desc .SampleDesc.Count = 1;
+    color_desc .SampleDesc.Quality = 0;
+    color_desc .Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+    color_desc .Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+
+    D3D12_CLEAR_VALUE optimized_clear{};
+    optimized_clear.Format = back_buffer_format;
+    optimized_clear.Color[0] = 0.0f;//
+    optimized_clear.Color[1] = 0.25f;
+    optimized_clear.Color[2] = 0.85f;
+    optimized_clear.Color[3] = 1.0f;
+   
+
+    throw_if_failed(
+        device_->CreateCommittedResource(
+            &heap_properties,
+            D3D12_HEAP_FLAG_NONE,
+            &color_desc ,
+            D3D12_RESOURCE_STATE_RENDER_TARGET, 
+            &optimized_clear,
+            IID_PPV_ARGS(&desaturate_rt_)),
+        "Failed to create desaturate render target");
+    
+    
+    UINT index = frame_count;
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv_handle = rtv_heap_->GetCPUDescriptorHandleForHeapStart();
+    rtv_handle.ptr += rtv_descriptor_size_ * index;
+    device_->CreateRenderTargetView(desaturate_rt_.Get(), nullptr, rtv_handle); 
+
+} 
 
 void Renderer::create_command_recording_objects()
 {
@@ -443,11 +500,21 @@ D3D12_CPU_DESCRIPTOR_HANDLE Renderer::current_render_target_view() const
     handle.ptr += static_cast<SIZE_T>(frame_index_) * rtv_descriptor_size_;
     return handle;
 }
+    
+
 
 D3D12_CPU_DESCRIPTOR_HANDLE Renderer::current_depth_stencil_view() const
 {
     return dsv_heap_->GetCPUDescriptorHandleForHeapStart();
 }
+    
+ 
+D3D12_CPU_DESCRIPTOR_HANDLE Renderer::current_full_screen_render_target_view() const
+{
+    D3D12_CPU_DESCRIPTOR_HANDLE handle = rtv_heap_->GetCPUDescriptorHandleForHeapStart();
+     handle.ptr += static_cast<SIZE_T>(frame_count ) * rtv_descriptor_size_;
+    return handle;
+} 
 
 FrameResources& Renderer::current_frame_resources()
 {

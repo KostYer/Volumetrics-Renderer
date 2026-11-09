@@ -27,6 +27,7 @@ void Renderer::create_scene_draw_items()
 void Renderer::create_scene_texture_resources()
 {
     create_checker_texture();
+    add_desaturate_texture();
 }
 
 void Renderer::create_scene_constant_buffers()
@@ -195,7 +196,35 @@ void Renderer::create_checker_texture()
         checker_texture_format);
 
     create_texture_srv(checker_texture_.Get());
+    
+    
 }
+    
+    
+ void Renderer::add_desaturate_texture()
+{
+    D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc{};
+    srv_desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    srv_desc.Format = desaturate_texture_format;
+    srv_desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    srv_desc.Texture2D.MostDetailedMip = 0;
+    srv_desc.Texture2D.MipLevels = 1;
+    srv_desc.Texture2D.PlaneSlice = 0;
+    srv_desc.Texture2D.ResourceMinLODClamp = 0.0f;
+
+   
+    const UINT srv_descriptor_size = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    
+
+    D3D12_CPU_DESCRIPTOR_HANDLE srv_handle =
+        srv_heap_->GetCPUDescriptorHandleForHeapStart();
+
+    srv_handle.ptr += static_cast<SIZE_T>(srv_descriptor_size); // Slot 1
+
+    device_->CreateShaderResourceView(desaturate_rt_.Get(), &srv_desc, srv_handle);
+}
+    
+ 
 
 ComPtr<ID3D12Resource> Renderer::upload_texture_2d(
     const std::uint32_t* pixels,
@@ -327,17 +356,23 @@ ComPtr<ID3D12Resource> Renderer::upload_texture_2d(
 
     return texture;
 }
-
-void Renderer::create_texture_srv(ID3D12Resource* texture)
+    
+    
+void Renderer::create_srv_heap()
 {
     D3D12_DESCRIPTOR_HEAP_DESC srv_heap_desc{};
-    srv_heap_desc.NumDescriptors = 1;
+    srv_heap_desc.NumDescriptors = 2;
     srv_heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     srv_heap_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 
     throw_if_failed(
         device_->CreateDescriptorHeap(&srv_heap_desc, IID_PPV_ARGS(&srv_heap_)),
         "Failed to create shader resource descriptor heap.");
+}
+
+void Renderer::create_texture_srv(ID3D12Resource* texture)
+{
+    create_srv_heap();
 
     D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc{};
     srv_desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
