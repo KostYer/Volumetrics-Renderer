@@ -79,12 +79,13 @@ private:
     void wait_for_fence_value(std::uint64_t value_to_wait_for);
     D3D12_CPU_DESCRIPTOR_HANDLE current_render_target_view() const;
     D3D12_CPU_DESCRIPTOR_HANDLE current_depth_stencil_view() const;
-    D3D12_CPU_DESCRIPTOR_HANDLE current_full_screen_render_target_view() const;
+    D3D12_CPU_DESCRIPTOR_HANDLE get_current_full_screen_render_target_view() const;
     
     FrameResources& current_frame_resources();
     const FrameResources& current_frame_resources() const;
     void create_mapped_constant_buffer(UINT64 byte_count, ComPtr<ID3D12Resource>& buffer, std::uint8_t*& mapped_bytes);
 
+    ComPtr<ID3D12PipelineState> fullscreen_pipeline_state_;
     ComPtr<ID3D12Device> device_;
     ComPtr<ID3D12CommandQueue> command_queue_;
     ComPtr<IDXGISwapChain3> swap_chain_;

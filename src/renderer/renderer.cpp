@@ -184,18 +184,27 @@ void Renderer::render(const InputState& input)
         D3D12_RESOURCE_STATE_PRESENT,
         D3D12_RESOURCE_STATE_RENDER_TARGET);
     command_list_->ResourceBarrier(1, &to_render_target);
+    
+    
+    D3D12_RESOURCE_BARRIER to_render_target_desaturate = transition_barrier(
+    desaturate_rt_.Get(), 
+    D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+    D3D12_RESOURCE_STATE_RENDER_TARGET
+    );
+    command_list_->ResourceBarrier(1, &to_render_target_desaturate);
 
     D3D12_CPU_DESCRIPTOR_HANDLE render_target_view = current_render_target_view();
     D3D12_CPU_DESCRIPTOR_HANDLE depth_stencil_view = current_depth_stencil_view();
-    D3D12_CPU_DESCRIPTOR_HANDLE full_screen_render_target_view = current_full_screen_render_target_view();
+    D3D12_CPU_DESCRIPTOR_HANDLE full_screen_render_target_view = get_current_full_screen_render_target_view();
     
  
     command_list_->OMSetRenderTargets(1, &full_screen_render_target_view, FALSE, &depth_stencil_view);
+    // command_list_->OMSetRenderTargets(1, &render_target_view, FALSE, &depth_stencil_view);
 
     constexpr float clear_color[] = {0.0f, 0.25f, 0.85f, 1.0f};
+   
     command_list_->ClearRenderTargetView(render_target_view, clear_color, 0, nullptr);
     command_list_->ClearDepthStencilView(depth_stencil_view, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
-    
     command_list_->ClearRenderTargetView(full_screen_render_target_view, clear_color, 0, nullptr);
 
     scene_.update(input);
@@ -224,12 +233,43 @@ void Renderer::render(const InputState& input)
                 (static_cast<D3D12_GPU_VIRTUAL_ADDRESS>(draw_item.draw_constant_index) * draw_constant_stride));
         command_list_->DrawIndexedInstanced(mesh.index_count, 1, 0, 0, 0);
     }
-     //i think here should be the full screen effect be added
-    D3D12_RESOURCE_BARRIER to_present = transition_barrier(
-        render_targets_[frame_index_].Get(),
-        D3D12_RESOURCE_STATE_RENDER_TARGET,
-        D3D12_RESOURCE_STATE_PRESENT);
-    command_list_->ResourceBarrier(1, &to_present);
+       
+    D3D12_RESOURCE_BARRIER to_present_shader = transition_barrier(
+    desaturate_rt_.Get(),
+    D3D12_RESOURCE_STATE_RENDER_TARGET,
+    D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    command_list_->ResourceBarrier(1, &to_present_shader);  
+    
+    
+    
+    /*
+    // Select the fullscreen vertex shader + desaturation pixel shader.
+    // This PSO still needs to be created.
+    command_list_->SetGraphicsRootSignature(root_signature_.Get());
+    command_list_->SetPipelineState(fullscreen_pipeline_state_.Get());
+
+    // Make the texture descriptor heap available.
+    ID3D12DescriptorHeap* heaps[] = {srv_heap_.Get()};
+    command_list_->SetDescriptorHeaps(1, heaps);
+
+    // Slot 0 = checker texture; slot 1 = desaturate_rt_.
+    auto scene_srv = srv_heap_->GetGPUDescriptorHandleForHeapStart();
+    scene_srv.ptr += device_->GetDescriptorHandleIncrementSize(
+        D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+
+    // Your root parameter 2 supplies the texture at shader register t0.
+    command_list_->SetGraphicsRootDescriptorTable(2, scene_srv);*/
+
+      
+     
+    
+     
+     D3D12_RESOURCE_BARRIER to_present = transition_barrier(
+       render_targets_[frame_index_].Get(),
+       D3D12_RESOURCE_STATE_RENDER_TARGET,
+       D3D12_RESOURCE_STATE_PRESENT);
+    command_list_->ResourceBarrier(1, &to_present); 
+ 
 
     throw_if_failed(command_list_->Close(), "Failed to close command list.");
 
@@ -356,8 +396,6 @@ void Renderer::create_depth_stencil()
 
     device_->CreateDepthStencilView(depth_stencil_.Get(), &dsv_desc, current_depth_stencil_view());
 }
-    
-    
  
 void Renderer::create_desaturate_rt()
 {
@@ -394,7 +432,8 @@ void Renderer::create_desaturate_rt()
             &heap_properties,
             D3D12_HEAP_FLAG_NONE,
             &color_desc ,
-            D3D12_RESOURCE_STATE_RENDER_TARGET, 
+            // Each frame transitions this texture from shader-read to render-target.
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
             &optimized_clear,
             IID_PPV_ARGS(&desaturate_rt_)),
         "Failed to create desaturate render target");
@@ -509,7 +548,7 @@ D3D12_CPU_DESCRIPTOR_HANDLE Renderer::current_depth_stencil_view() const
 }
     
  
-D3D12_CPU_DESCRIPTOR_HANDLE Renderer::current_full_screen_render_target_view() const
+D3D12_CPU_DESCRIPTOR_HANDLE Renderer::get_current_full_screen_render_target_view() const
 {
     D3D12_CPU_DESCRIPTOR_HANDLE handle = rtv_heap_->GetCPUDescriptorHandleForHeapStart();
      handle.ptr += static_cast<SIZE_T>(frame_count ) * rtv_descriptor_size_;
