@@ -244,15 +244,9 @@ void Renderer::render(const InputState& input)
     command_list_->OMSetRenderTargets(1, &render_target_view, FALSE, nullptr);
     
     
-    /*
     // Select the fullscreen vertex shader + desaturation pixel shader.
-    // This PSO still needs to be created.
-    command_list_->SetGraphicsRootSignature(root_signature_.Get());
+    // The mesh pass already bound the shared root signature and SRV heap.
     command_list_->SetPipelineState(fullscreen_pipeline_state_.Get());
-
-    // Make the texture descriptor heap available.
-    ID3D12DescriptorHeap* heaps[] = {srv_heap_.Get()};
-    command_list_->SetDescriptorHeaps(1, heaps);
 
     // Slot 0 = checker texture; slot 1 = desaturate_rt_.
     auto scene_srv = srv_heap_->GetGPUDescriptorHandleForHeapStart();
@@ -260,12 +254,12 @@ void Renderer::render(const InputState& input)
         D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
     // Your root parameter 2 supplies the texture at shader register t0.
-    command_list_->SetGraphicsRootDescriptorTable(2, scene_srv);*/
+    command_list_->SetGraphicsRootDescriptorTable(2, scene_srv);
 
-      
-     
-    
-     
+    // Generate one fullscreen triangle from vertex IDs 0, 1, 2; no mesh indices.
+    command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    command_list_->DrawInstanced(3, 1, 0, 0);
+
      D3D12_RESOURCE_BARRIER to_present = transition_barrier(
        render_targets_[frame_index_].Get(),
        D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -317,6 +311,8 @@ void Renderer::resize(UINT width, UINT height)
     create_render_targets();
     create_depth_stencil();
     create_desaturate_rt();
+    // The replacement texture needs a new SRV in the same heap slot.
+    add_desaturate_texture();
     update_viewport_and_scissor();
 }
     
