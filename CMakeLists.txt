@@ -46,6 +46,18 @@ vr_configure_target(scene_core)
 set(scene_shader "${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${scene_shader}")
 file(READ "${scene_shader}" SCENE_SHADER_SOURCE)
+
+# desaturate
+set(fullscreen_shader "${CMAKE_CURRENT_SOURCE_DIR}/shaders/fullscreenVS.hlsl")
+set(desaturate_shader "${CMAKE_CURRENT_SOURCE_DIR}/shaders/desaturatePS.hlsl")
+
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${fullscreen_shader}" "${desaturate_shader}")
+
+file(READ "${fullscreen_shader}" FULLSCREEN_SHADER_SOURCE)
+file(READ "${desaturate_shader}" DESATURATE_SHADER_SOURCE)
+# / desaturate
+
 configure_file(cmake/scene_shader_source.h.in generated/scene_shader_source.h @ONLY)
 
 add_library(renderer_dx12 STATIC

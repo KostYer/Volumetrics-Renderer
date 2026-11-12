@@ -241,6 +241,8 @@ void Renderer::render(const InputState& input)
     command_list_->ResourceBarrier(1, &to_present_shader);  
     
     
+    command_list_->OMSetRenderTargets(1, &render_target_view, FALSE, nullptr);
+    
     
     /*
     // Select the fullscreen vertex shader + desaturation pixel shader.

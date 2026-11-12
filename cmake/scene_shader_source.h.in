@@ -3,4 +3,12 @@
 namespace vr
 {
 inline constexpr char scene_shader_source[] = R"VRSHADER(@SCENE_SHADER_SOURCE@)VRSHADER";
+
+inline constexpr char fullscreen_shader_source[] =
+    R"VRSHADER(@FULLSCREEN_SHADER_SOURCE@)VRSHADER";
+
+inline constexpr char desaturate_shader_source[] =
+    R"VRSHADER(@DESATURATE_SHADER_SOURCE@)VRSHADER";
+
+
 }
