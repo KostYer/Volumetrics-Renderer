@@ -1,0 +1,236 @@
+#include "assets/gltf_import.h"
+#include "cgltf.h"
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+
+namespace vr
+{
+namespace
+{
+void require(bool condition, const char* message)
+{
+    if (!condition) throw std::runtime_error(message);
+}
+
+const cgltf_accessor* attribute(const cgltf_primitive& primitive, cgltf_attribute_type type)
+{
+    for (cgltf_size i = 0; i < primitive.attributes_count; ++i)
+        if (primitive.attributes[i].type == type && primitive.attributes[i].index == 0)
+            return primitive.attributes[i].data;
+    return nullptr;
+}
+
+void check_attribute(const cgltf_accessor* accessor, cgltf_type type, cgltf_size count)
+{
+    require(accessor && accessor->type == type && accessor->count == count &&
+        accessor->component_type == cgltf_component_type_r_32f && !accessor->normalized &&
+        !accessor->is_sparse && accessor->buffer_view && accessor->buffer_view->buffer->data,
+        "Expected dense float POSITION/NORMAL/TEXCOORD_0 arrays with matching counts.");
+}
+
+// Column-major glTF matrix. Cofactors / determinant form the inverse transpose.
+struct StaticTransform
+{
+    float world[16]{};
+    float normal[3][3]{};
+    bool reverse_winding = false;
+
+    explicit StaticTransform(const cgltf_node& node)
+    {
+        cgltf_node_transform_world(&node, world);
+        for (float value : world) require(std::isfinite(value), "Non-finite node transform.");
+        require(world[3] == 0 && world[7] == 0 && world[11] == 0 && world[15] == 1,
+            "Node transform must be affine.");
+        const float a = world[0], b = world[4], c = world[8];
+        const float d = world[1], e = world[5], f = world[9];
+        const float g = world[2], h = world[6], i = world[10];
+        normal[0][0] = e*i-f*h; normal[0][1] = f*g-d*i; normal[0][2] = d*h-e*g;
+        normal[1][0] = c*h-b*i; normal[1][1] = a*i-c*g; normal[1][2] = b*g-a*h;
+        normal[2][0] = b*f-c*e; normal[2][1] = c*d-a*f; normal[2][2] = a*e-b*d;
+        const float determinant = a*normal[0][0] + b*normal[0][1] + c*normal[0][2];
+        require(std::isfinite(determinant) && std::abs(determinant) > 1e-12f,
+            "Node transform is singular; cannot transform normals.");
+        for (auto& row : normal)
+            for (float& value : row) value /= determinant;
+        // Z reflection changes orientation. A mirrored node cancels that reflection.
+        reverse_winding = determinant > 0;
+    }
+
+    void apply(Vertex& vertex) const
+    {
+        float position[3]{}, direction[3]{};
+        for (int row = 0; row < 3; ++row)
+        {
+            position[row] = world[12 + row];
+            for (int col = 0; col < 3; ++col)
+            {
+                position[row] += world[col * 4 + row] * vertex.position[col];
+                direction[row] += normal[row][col] * vertex.normal[col];
+            }
+        }
+        position[2] = -position[2];
+        direction[2] = -direction[2];
+        const float length = std::sqrt(direction[0]*direction[0] +
+            direction[1]*direction[1] + direction[2]*direction[2]);
+        require(std::isfinite(length) && length > 0, "Invalid or zero vertex normal.");
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            require(std::isfinite(position[axis]), "Non-finite vertex position.");
+            vertex.position[axis] = position[axis];
+            vertex.normal[axis] = direction[axis] / length;
+        }
+    }
+};
+
+MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransform& transform)
+{
+    require(primitive.type == cgltf_primitive_type_triangles && !primitive.has_draco_mesh_compression &&
+        primitive.targets_count == 0, "Only uncompressed static triangles are supported.");
+    const auto* positions = attribute(primitive, cgltf_attribute_type_position);
+    const auto* normals = attribute(primitive, cgltf_attribute_type_normal);
+    const auto* uvs = attribute(primitive, cgltf_attribute_type_texcoord);
+    require(positions && positions->count > 0 && positions->count <= 65536,
+        "Mesh must contain 1..65536 vertices (current 16-bit GPU index path).");
+    check_attribute(positions, cgltf_type_vec3, positions->count);
+    check_attribute(normals, cgltf_type_vec3, positions->count);
+    if (uvs) check_attribute(uvs, cgltf_type_vec2, positions->count);
+
+    MeshData mesh;
+    mesh.vertices.resize(positions->count);
+    for (cgltf_size index = 0; index < positions->count; ++index)
+    {
+        Vertex& vertex = mesh.vertices[index];
+        require(cgltf_accessor_read_float(positions, index, vertex.position, 3) &&
+            cgltf_accessor_read_float(normals, index, vertex.normal, 3), "Cannot decode vertex attributes.");
+        if (uvs) require(cgltf_accessor_read_float(uvs, index, vertex.uv, 2), "Cannot decode UVs.");
+        require(std::isfinite(vertex.uv[0]) && std::isfinite(vertex.uv[1]), "Non-finite UV.");
+        std::fill(std::begin(vertex.color), std::end(vertex.color), 1.0f);
+        transform.apply(vertex);
+    }
+
+    const cgltf_accessor* indices = primitive.indices;
+    if (indices)
+    {
+        require(indices->type == cgltf_type_scalar && !indices->is_sparse && !indices->normalized &&
+            indices->buffer_view && indices->buffer_view->buffer->data &&
+            (indices->component_type == cgltf_component_type_r_8u ||
+             indices->component_type == cgltf_component_type_r_16u ||
+             indices->component_type == cgltf_component_type_r_32u), "Unsupported index accessor.");
+    }
+    const cgltf_size count = indices ? indices->count : positions->count;
+    require(count > 0 && count % 3 == 0 && count <= (std::numeric_limits<std::uint32_t>::max)() / 2,
+        "Triangle index count is empty, incomplete, or exceeds GPU buffer limits.");
+    mesh.indices.resize(count);
+    for (cgltf_size index = 0; index < count; ++index)
+    {
+        const cgltf_size value = indices ? cgltf_accessor_read_index(indices, index) : index;
+        require(value < positions->count, "Mesh index is outside its vertex array.");
+        mesh.indices[index] = static_cast<std::uint16_t>(value);
+    }
+    if (transform.reverse_winding)
+        for (cgltf_size index = 0; index < count; index += 3)
+            std::swap(mesh.indices[index + 1], mesh.indices[index + 2]);
+    return mesh;
+}
+}
+
+ImportedScene load_glb_scene(const std::filesystem::path& path)
+{
+    try
+    {
+        // Read with filesystem::path so Windows Unicode paths work as well.
+        std::ifstream file(path, std::ios::binary | std::ios::ate);
+        require(file.good(), "Cannot open scene file.");
+        const auto length = file.tellg();
+        require(length >= 20 && length <= 256 * 1024 * 1024, "Invalid GLB size (limit: 256 MiB).");
+        std::vector<char> bytes(static_cast<std::size_t>(length));
+        file.seekg(0);
+        require(static_cast<bool>(file.read(bytes.data(), static_cast<std::streamsize>(bytes.size()))),
+            "Cannot read complete GLB file.");
+        cgltf_options options{};
+        options.type = cgltf_file_type_glb;
+        cgltf_data* raw = nullptr;
+        const cgltf_result parsed = cgltf_parse(&options, bytes.data(), bytes.size(), &raw);
+        require(parsed == cgltf_result_success, "Invalid GLB header or scene JSON.");
+        const std::unique_ptr<cgltf_data, decltype(&cgltf_free)> data(raw, cgltf_free);
+        require(data->extensions_required_count == 0, "Required glTF extensions are not supported.");
+        require(data->animations_count == 0 && data->skins_count == 0,
+            "Only static scenes are supported; export without animation or skinning.");
+        require(data->buffers_count == 1 && !data->buffers[0].uri, "Expected one embedded GLB buffer.");
+        for (cgltf_size index = 0; index < data->buffer_views_count; ++index)
+            require(!data->buffer_views[index].has_meshopt_compression, "Compressed buffers are not supported.");
+        require(cgltf_load_buffers(&options, data.get(), nullptr) == cgltf_result_success,
+            "Cannot load embedded GLB data.");
+        // Check byte ranges without overflow before validator/accessor helpers touch data.
+        for (cgltf_size i = 0; i < data->buffer_views_count; ++i)
+        {
+            const auto& view = data->buffer_views[i];
+            require(view.buffer && view.offset <= view.buffer->size &&
+                view.size <= view.buffer->size - view.offset, "Buffer view exceeds embedded data.");
+        }
+        for (cgltf_size i = 0; i < data->accessors_count; ++i)
+        {
+            const auto& accessor = data->accessors[i];
+            const auto* view = accessor.buffer_view;
+            const auto element_size = cgltf_calc_size(accessor.type, accessor.component_type);
+            require(!accessor.is_sparse && view && accessor.count > 0 && element_size > 0 &&
+                accessor.stride >= element_size && accessor.offset <= view->size &&
+                element_size <= view->size - accessor.offset,
+                "Unsupported sparse accessor or invalid attribute byte range.");
+            require(accessor.count - 1 <= (view->size - accessor.offset - element_size) / accessor.stride,
+                "Accessor exceeds its buffer view.");
+        }
+        require(cgltf_validate(data.get()) == cgltf_result_success, "Invalid glTF accessors, indices or hierarchy.");
+
+        const cgltf_scene* selected = data->scene;
+        if (!selected && data->scenes_count == 1) selected = &data->scenes[0];
+        require(selected != nullptr, "GLB needs a default scene (or exactly one scene).");
+        ImportedScene result;
+        std::fill(std::begin(result.bounds_min), std::end(result.bounds_min),
+            (std::numeric_limits<float>::max)());
+        std::fill(std::begin(result.bounds_max), std::end(result.bounds_max),
+            (std::numeric_limits<float>::lowest)());
+        std::vector<const cgltf_node*> pending;
+        for (cgltf_size i = selected->nodes_count; i > 0; --i) pending.push_back(selected->nodes[i - 1]);
+        std::vector<bool> visited(data->nodes_count, false);
+        while (!pending.empty())
+        {
+            const cgltf_node* node = pending.back();
+            pending.pop_back();
+            const auto node_index = static_cast<std::size_t>(node - data->nodes);
+            require(!visited[node_index], "Scene hierarchy contains repeated/cyclic nodes.");
+            visited[node_index] = true;
+            require(!node->skin && !node->has_mesh_gpu_instancing, "Skins/GPU instancing are not supported.");
+            if (node->mesh)
+            {
+                const StaticTransform transform(*node);
+                for (cgltf_size i = 0; i < node->mesh->primitives_count; ++i)
+                {
+                    ImportedMesh mesh;
+                    mesh.name = node->name ? node->name : "Mesh";
+                    mesh.geometry = decode_primitive(node->mesh->primitives[i], transform);
+                    for (const Vertex& vertex : mesh.geometry.vertices)
+                        for (int axis = 0; axis < 3; ++axis)
+                        {
+                            result.bounds_min[axis] = (std::min)(result.bounds_min[axis], vertex.position[axis]);
+                            result.bounds_max[axis] = (std::max)(result.bounds_max[axis], vertex.position[axis]);
+                        }
+                    result.meshes.push_back(std::move(mesh));
+                }
+            }
+            for (cgltf_size i = node->children_count; i > 0; --i) pending.push_back(node->children[i - 1]);
+        }
+        require(!result.meshes.empty(), "Selected scene contains no triangle meshes.");
+        return result;
+    }
+    catch (const std::exception& error)
+    {
+        throw std::runtime_error("GLB import '" + path.string() + "': " + error.what());
+    }
+}
+}

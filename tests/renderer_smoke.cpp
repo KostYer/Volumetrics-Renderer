@@ -19,13 +19,10 @@ int main()
     {
         vr::Renderer renderer;
         renderer.initialize(window);
-        // Exercise both buffered slots, both scene PSOs, samplers and post-process bypass.
+        // Exercise both buffered slots, both scene PSOs and post-process bypass on the imported scene.
         for (int step = 0; step < 32; ++step)
         {
             vr::InputState input;
-            input.filtering_key = step % 4 == 0;
-            input.addressing_key = step % 8 == 0;
-            input.tiling_key = step % 16 == 0;
             input.culling_key = step % 4 == 0;
             input.desaturation_key = step % 8 < 2; // Include held-key frames.
             renderer.render(input);
@@ -49,11 +46,11 @@ int main()
         for (int frame = 0; frame < 4; ++frame) renderer.render({});
         vr::InputState toggle;
         toggle.desaturation_key = true;
-        renderer.render(toggle); // Disable; resize while rendering directly to the back buffer.
+        renderer.render(toggle); // Enable post-processing before resize.
         renderer.render({});
         renderer.resize(800, 450);
         renderer.render({});
-        renderer.render(toggle); // Re-enable and sample the replacement scene texture.
+        renderer.render(toggle); // Disable after sampling the replacement scene texture.
         for (int frame = 0; frame < 4; ++frame) renderer.render({});
         std::cout << "Initialization, runtime shaders, draws, minimize/restore and resize passed.\n";
         std::cout << "Debug-layer validation: " << (renderer.validate_debug_layer() ? "passed" : "unavailable") << '\n';

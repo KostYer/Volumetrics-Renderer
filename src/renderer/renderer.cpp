@@ -248,7 +248,7 @@ void Renderer::render(const InputState& input)
         // The mesh pass already bound the shared root signature and SRV heap.
         command_list_->SetPipelineState(fullscreen_pipeline_state_.Get());
 
-        // Slot 0 = checker texture; slot 1 = desaturate_rt_.
+        // Slot 0 = white fallback texture; slot 1 = desaturate_rt_.
         auto scene_srv = srv_heap_->GetGPUDescriptorHandleForHeapStart();
         scene_srv.ptr += device_->GetDescriptorHandleIncrementSize(
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);

@@ -1,9 +1,36 @@
 #include "scene/scene.h"
 
 #include <cmath>
+#include <algorithm>
+#include <stdexcept>
 
 namespace vr
 {
+void Scene::set_imported_geometry(std::size_t mesh_count, const float (&bounds_min)[3],
+    const float (&bounds_max)[3], float aspect_ratio)
+{
+    if (mesh_count == 0 || !std::isfinite(aspect_ratio) || aspect_ratio <= 0)
+        throw std::invalid_argument("Cannot frame an empty scene or invalid aspect ratio.");
+    for (int axis = 0; axis < 3; ++axis)
+        if (!std::isfinite(bounds_min[axis]) || !std::isfinite(bounds_max[axis]) || bounds_min[axis] > bounds_max[axis])
+            throw std::invalid_argument("Invalid imported scene bounds.");
+    objects_.assign(mesh_count, SceneObject{});
+    for (std::size_t index = 0; index < mesh_count; ++index) objects_[index].mesh_index = index;
+
+    // A useful initial view of this static scene; preserve authored geometry scale.
+    const float half_width = (bounds_max[0] - bounds_min[0]) * 0.5f;
+    const float height = bounds_max[1] - bounds_min[1];
+    reset_camera_position_[0] = (bounds_min[0] + bounds_max[0]) * 0.5f;
+    reset_camera_position_[1] = bounds_min[1] + (std::max)(height * 0.8f, 1.0f);
+    const float vertical_extent = (std::max)(reset_camera_position_[1] - bounds_min[1],
+        bounds_max[1] - reset_camera_position_[1]);
+    const float distance = 1.25f * (std::max)(half_width * 1.15f / aspect_ratio, vertical_extent * 1.15f);
+    reset_camera_position_[2] = bounds_min[2] - (std::max)(distance, 1.0f);
+    InputState reset{};
+    reset.reset_camera = true;
+    update(reset);
+}
+
 void Scene::update(const InputState& input)
 {
     update_camera_from_input(input);
@@ -14,44 +41,10 @@ void Scene::update(const InputState& input)
     }
     was_desaturation_key_down_ = input.desaturation_key;
 
-    constexpr float pi = 3.1415926535f;
-    const float phase = static_cast<float>(frame_number_ % 960U) / 960.0f;
-    const float wave = std::sin(phase * 2.0f * pi);
-    const float rotation = phase * 2.0f * pi;
     camera_frame_ = CameraFrame{
-        CameraState{
-            {camera_position_[0], camera_position_[1], camera_position_[2]},
-            camera_yaw_radians_,
-        },
-        1.15f,
-        0.25f,
-        -0.10f,
-    };
+        CameraState{{camera_position_[0], camera_position_[1], camera_position_[2]}, camera_yaw_radians_},
+        1.15f, 0.25f, -0.10f};
 
-    objects_[0] = SceneObject{
-        PrimitiveMesh::cube,
-        ObjectTransform{
-            {-0.55f + (wave * 0.10f), 0.0f, 2.6f},
-            rotation,
-        },
-        {1.0f, 0.55f + (0.20f * (1.0f - wave)), 0.25f, 1.0f},
-        {1.0f, 1.0f, 0.0f, 0.0f},
-        false,
-        false};
-
-    objects_[1] = SceneObject{
-        PrimitiveMesh::pyramid,
-        ObjectTransform{
-            {0.55f - (wave * 0.10f), 0.0f, 3.1f},
-            -rotation * 0.75f,
-        },
-        {0.20f, 0.85f, 1.0f, 1.0f},
-        {is_uv_tiling_enabled_ ? 3.0f : 1.0f,
-         is_uv_tiling_enabled_ ? 2.0f : 1.0f, 0.0f, 0.0f},
-        is_clamp_sampler_enabled_,
-        is_linear_filter_enabled_};
-
-    ++frame_number_;
 }
 
 void Scene::update_camera_from_input(const InputState& input)
@@ -80,9 +73,9 @@ void Scene::update_camera_from_input(const InputState& input)
 
     if (input.reset_camera)
     {
-        camera_position_[0] = 0.0f;
-        camera_position_[1] = 0.0f;
-        camera_position_[2] = -0.35f;
+        camera_position_[0] = reset_camera_position_[0];
+        camera_position_[1] = reset_camera_position_[1];
+        camera_position_[2] = reset_camera_position_[2];
         camera_yaw_radians_ = 0.0f;
         is_camera_drag_active_ = false;
     }
@@ -93,27 +86,6 @@ void Scene::update_camera_from_input(const InputState& input)
         is_back_face_culling_enabled_ = !is_back_face_culling_enabled_;
     }
     was_c_key_down_ = is_c_key_down;
-
-    const bool is_t_key_down = input.tiling_key;
-    if (is_t_key_down && !was_t_key_down_)
-    {
-        is_uv_tiling_enabled_ = !is_uv_tiling_enabled_;
-    }
-    was_t_key_down_ = is_t_key_down;
-
-    const bool is_m_key_down = input.addressing_key;
-    if (is_m_key_down && !was_m_key_down_)
-    {
-        is_clamp_sampler_enabled_ = !is_clamp_sampler_enabled_;
-    }
-    was_m_key_down_ = is_m_key_down;
-
-    const bool is_f_key_down = input.filtering_key;
-    if (is_f_key_down && !was_f_key_down_)
-    {
-        is_linear_filter_enabled_ = !is_linear_filter_enabled_;
-    }
-    was_f_key_down_ = is_f_key_down;
 
     const float s = std::sin(camera_yaw_radians_);
     const float c = std::cos(camera_yaw_radians_);

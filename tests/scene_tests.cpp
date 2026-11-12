@@ -1,4 +1,5 @@
 #include "assets/mesh_data.h"
+#include "assets/gltf_import.h"
 #include "math/transforms.h"
 #include "scene/scene.h"
 
@@ -40,7 +41,7 @@ void check_mesh(const vr::MeshData& mesh, std::size_t vertices, std::size_t indi
 }
 }
 
-int main()
+int main(int argc, char** argv)
 {
     try
     {
@@ -64,30 +65,64 @@ int main()
                 require(near(identity.m[row][col], row == col ? 1.0f : 0.0f),
                     "View no longer cancels matching object translation");
 
+        require(argc > 0, "Missing executable path");
+        const auto asset = std::filesystem::absolute(argv[0]).parent_path() / "assets/scenes/ObjectsSet1.glb";
+        const auto imported = vr::load_glb_scene(asset);
+        require(imported.meshes.size() == 4, "Authored scene should have four mesh draws");
+        check_mesh(imported.meshes[0].geometry, 24, 36);
+        check_mesh(imported.meshes[1].geometry, 24, 36);
+        check_mesh(imported.meshes[2].geometry, 3840, 3840);
+        check_mesh(imported.meshes[3].geometry, 4, 6);
+        require(near(imported.bounds_min[0], -8) && near(imported.bounds_max[2], 8), "Scene bounds changed");
+        for (const auto& mesh : imported.meshes)
+        {
+            for (const auto& v : mesh.geometry.vertices)
+            {
+                require(near(v.normal[0]*v.normal[0] + v.normal[1]*v.normal[1] + v.normal[2]*v.normal[2], 1),
+                    "Imported normals are not normalized");
+                require(v.color[0] == 1 && v.color[3] == 1, "Missing vertex color fallback");
+            }
+            for (std::size_t i = 0; i < mesh.geometry.indices.size(); i += 3)
+            {
+                const auto& a = mesh.geometry.vertices[mesh.geometry.indices[i]];
+                const auto& b = mesh.geometry.vertices[mesh.geometry.indices[i+1]];
+                const auto& c = mesh.geometry.vertices[mesh.geometry.indices[i+2]];
+                const float u[]{b.position[0]-a.position[0], b.position[1]-a.position[1], b.position[2]-a.position[2]};
+                const float v[]{c.position[0]-a.position[0], c.position[1]-a.position[1], c.position[2]-a.position[2]};
+                const float dot = (u[1]*v[2]-u[2]*v[1])*a.normal[0] +
+                    (u[2]*v[0]-u[0]*v[2])*a.normal[1] + (u[0]*v[1]-u[1]*v[0])*a.normal[2];
+                require(dot > 0, "Converted winding disagrees with outward normals");
+            }
+        }
+        require(imported.meshes[0].geometry.vertices[0].position[2] > 0, "glTF Z conversion failed");
+        bool missing_rejected = false;
+        try { (void)vr::load_glb_scene(asset.parent_path() / "does-not-exist.glb"); }
+        catch (const std::runtime_error&) { missing_rejected = true; }
+        require(missing_rejected, "Missing scene was silently accepted");
+
         vr::Scene scene;
+        scene.set_imported_geometry(imported.meshes.size(), imported.bounds_min, imported.bounds_max, 16.0f/9.0f);
+        require(scene.objects().size() == 4 && scene.objects()[3].mesh_index == 3, "Draw mapping failed");
+        const auto initial_camera = scene.camera_frame().camera;
         scene.update({});
-        require(near(scene.objects()[0].transform.position[0], -0.55f), "Cube initial position changed");
-        require(scene.objects()[1].use_linear_filter && !scene.objects()[1].use_clamp_sampler,
-            "Initial pyramid sampling mode changed");
+        require(scene.objects()[0].transform.position[0] == 0, "Imported geometry should stay static");
         vr::InputState input;
-        require(scene.desaturation_enabled(), "Desaturation should start enabled");
-        input.desaturation_key = true;
-        input.filtering_key = input.addressing_key = input.tiling_key = input.culling_key = true;
+        require(!scene.desaturation_enabled(), "Desaturation should start disabled");
+        input.desaturation_key = input.culling_key = true;
         scene.update(input);
-        require(!scene.objects()[1].use_linear_filter && scene.objects()[1].use_clamp_sampler &&
-            near(scene.objects()[1].uv_scale_offset[0], 3) && !scene.back_face_culling_enabled() &&
-            !scene.desaturation_enabled(),
-            "Toggle key press did not update scene settings");
+        require(!scene.back_face_culling_enabled() && scene.desaturation_enabled(), "Toggle press failed");
         scene.update(input);
-        require(!scene.objects()[1].use_linear_filter && !scene.back_face_culling_enabled() &&
-            !scene.desaturation_enabled(),
-            "Holding a key toggled it repeatedly");
+        require(!scene.back_face_culling_enabled() && scene.desaturation_enabled(), "Held key toggled repeatedly");
         scene.update({});
         scene.update(input);
-        require(scene.objects()[1].use_linear_filter && !scene.objects()[1].use_clamp_sampler &&
-            near(scene.objects()[1].uv_scale_offset[0], 1) && scene.back_face_culling_enabled() &&
-            scene.desaturation_enabled(),
-            "Second key press did not restore settings");
+        require(scene.back_face_culling_enabled() && !scene.desaturation_enabled(), "Second key press failed");
+        input = {};
+        input.forward = true;
+        scene.update(input);
+        input = {};
+        input.reset_camera = true;
+        scene.update(input);
+        require(near(scene.camera_frame().camera.position[2], initial_camera.position[2]), "Imported camera reset failed");
 
         vr::Scene camera_scene;
         input = {};

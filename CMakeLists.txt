@@ -35,10 +35,13 @@ endfunction()
 
 # CPU modules can be exercised without creating a window or a D3D12 device.
 add_library(scene_core STATIC
+    src/assets/gltf_import.cpp
+    src/assets/cgltf_impl.cpp
     src/assets/procedural_assets.cpp
     src/math/transforms.cpp
     src/scene/scene.cpp)
 target_include_directories(scene_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_include_directories(scene_core SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cgltf")
 vr_configure_target(scene_core)
 
 # Keep shader source editable as HLSL, but embed it so the executable works
@@ -75,6 +78,16 @@ add_executable(volumetrics_renderer WIN32 src/platform/windows_app.cpp src/platf
 target_link_libraries(volumetrics_renderer PRIVATE renderer_dx12)
 vr_configure_target(volumetrics_renderer)
 
+# Ship the single authored scene beside each executable. Copy on every build so
+# re-exporting the GLB does not require a C++ source edit or CMake regeneration.
+add_custom_target(renderer_scene_asset
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:volumetrics_renderer>/assets/scenes"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/assets/scenes/ObjectsSet1.glb"
+            "$<TARGET_FILE_DIR:volumetrics_renderer>/assets/scenes/ObjectsSet1.glb"
+        VERBATIM)
+add_dependencies(volumetrics_renderer renderer_scene_asset)
+
 # Compatibility for old IDE build-target selections; the executable has the new name.
 add_custom_target(directx_sandbox DEPENDS volumetrics_renderer)
 
@@ -83,7 +96,13 @@ if(BUILD_TESTING)
     add_executable(renderer_core_tests tests/scene_tests.cpp)
     target_link_libraries(renderer_core_tests PRIVATE scene_core)
     vr_configure_target(renderer_core_tests)
+    add_dependencies(renderer_core_tests renderer_scene_asset)
     add_test(NAME renderer_core COMMAND renderer_core_tests)
+    add_executable(gltf_import_tests tests/gltf_import_tests.cpp)
+    target_link_libraries(gltf_import_tests PRIVATE scene_core)
+    vr_configure_target(gltf_import_tests)
+    add_dependencies(gltf_import_tests renderer_scene_asset)
+    add_test(NAME gltf_import COMMAND gltf_import_tests)
     add_executable(window_resize_tests tests/window_resize_tests.cpp src/platform/window_aspect.cpp)
     target_include_directories(window_resize_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_definitions(window_resize_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -94,6 +113,7 @@ if(BUILD_TESTING)
         add_executable(renderer_smoke tests/renderer_smoke.cpp)
         target_link_libraries(renderer_smoke PRIVATE renderer_dx12)
         vr_configure_target(renderer_smoke)
+        add_dependencies(renderer_smoke renderer_scene_asset)
         add_test(NAME renderer_gpu_smoke COMMAND renderer_smoke)
         set_tests_properties(renderer_gpu_smoke PROPERTIES LABELS gpu TIMEOUT 60)
     endif()

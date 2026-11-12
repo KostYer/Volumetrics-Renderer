@@ -7,10 +7,10 @@ namespace vr
 void Renderer::update_draw_constants()
 {
     write_frame_constants(scene_.camera_frame());
-    for (UINT index = 0; index < draw_count; ++index)
+    for (std::size_t index = 0; index < scene_.objects().size(); ++index)
     {
         const SceneObject& object = scene_.objects()[index];
-        write_draw_constants(index, object.transform, object.color_tint, object.uv_scale_offset,
+        write_draw_constants(static_cast<UINT>(index), object.transform, object.color_tint, object.uv_scale_offset,
             object.use_clamp_sampler, object.use_linear_filter);
     }
 }

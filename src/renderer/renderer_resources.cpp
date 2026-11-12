@@ -1,32 +1,48 @@
 #include "renderer/renderer.h"
 #include "renderer/dx12_helpers.h"
+#include "assets/gltf_import.h"
 
 #include <cstring>
 #include <stdexcept>
 #include <limits>
 #include <iterator>
+#include <filesystem>
 
 namespace vr
 {
 void Renderer::create_scene_mesh_resources()
 {
-    cube_mesh_ = upload_mesh_geometry(make_cube_mesh());
-    pyramid_mesh_ = upload_mesh_geometry(make_pyramid_mesh());
+    // Resolve beside the executable, independent of Rider/terminal working directory.
+    std::wstring executable(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
+    if (length == 0 || length >= executable.size())
+        throw std::runtime_error("Cannot resolve executable path for the scene asset.");
+    executable.resize(length);
+    const auto path = std::filesystem::path(executable).parent_path() / "assets/scenes/ObjectsSet1.glb";
+    const ImportedScene imported = load_glb_scene(path);
+    if (imported.meshes.size() > (std::numeric_limits<UINT>::max)())
+        throw std::length_error("Too many imported draw items.");
+    scene_meshes_.reserve(imported.meshes.size());
+    for (const ImportedMesh& mesh : imported.meshes)
+        scene_meshes_.push_back(upload_mesh_geometry(mesh.geometry));
+    scene_.set_imported_geometry(imported.meshes.size(), imported.bounds_min, imported.bounds_max,
+        static_cast<float>(current_width_) / static_cast<float>(current_height_));
 }
 
 void Renderer::create_scene_draw_items()
 {
-    for (UINT index = 0; index < draw_count; ++index)
+    draw_items_.resize(scene_.objects().size());
+    for (std::size_t index = 0; index < draw_items_.size(); ++index)
     {
         const SceneObject& object = scene_.objects()[index];
-        const MeshGeometry* mesh = object.mesh == PrimitiveMesh::cube ? &cube_mesh_ : &pyramid_mesh_;
-        draw_items_[index] = DrawItem{mesh, index};
+        const MeshGeometry* mesh = &scene_meshes_.at(object.mesh_index);
+        draw_items_[index] = DrawItem{mesh, static_cast<UINT>(index)};
     }
 }
 
 void Renderer::create_scene_texture_resources()
 {
-    create_checker_texture();
+    create_fallback_texture();
     add_desaturate_texture();
 }
 
@@ -185,19 +201,11 @@ MeshGeometry Renderer::upload_mesh_geometry(const MeshData& data)
     return mesh;
 }
 
-void Renderer::create_checker_texture()
+void Renderer::create_fallback_texture()
 {
-    const auto pixels = make_checker_pixels(checker_texture_width, checker_texture_height);
-
-    checker_texture_ = upload_texture_2d(
-        pixels.data(),
-        checker_texture_width,
-        checker_texture_height,
-        checker_texture_format);
-
-    create_texture_srv(checker_texture_.Get());
-    
-    
+    constexpr std::uint32_t white = 0xFFFFFFFFU;
+    fallback_texture_ = upload_texture_2d(&white, 1, 1, fallback_texture_format);
+    create_texture_srv(fallback_texture_.Get());
 }
     
     
@@ -376,7 +384,7 @@ void Renderer::create_texture_srv(ID3D12Resource* texture)
 
     D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc{};
     srv_desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    srv_desc.Format = checker_texture_format;
+    srv_desc.Format = fallback_texture_format;
     srv_desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
     srv_desc.Texture2D.MostDetailedMip = 0;
     srv_desc.Texture2D.MipLevels = 1;
@@ -398,7 +406,7 @@ void Renderer::create_draw_constant_buffers()
 {
     for (FrameResources& frame : frame_resources_)
     {
-        create_mapped_constant_buffer(draw_constant_stride * draw_count, frame.draw_constant_buffer, frame.draw_constants);
+        create_mapped_constant_buffer(draw_constant_stride * draw_items_.size(), frame.draw_constant_buffer, frame.draw_constants);
     }
 }
 

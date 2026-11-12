@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace vr
 {
@@ -46,7 +47,7 @@ private:
     void create_textured_lit_mesh_pipeline();
     void update_viewport_and_scissor();
     MeshGeometry upload_mesh_geometry(const MeshData& data);
-    void create_checker_texture();
+    void create_fallback_texture();
     ComPtr<ID3D12Resource> upload_texture_2d(
         const std::uint32_t* pixels,
         UINT width,
@@ -100,10 +101,9 @@ private:
     ComPtr<ID3D12RootSignature> root_signature_;
     ComPtr<ID3D12PipelineState> back_cull_pipeline_state_;
     ComPtr<ID3D12PipelineState> no_cull_pipeline_state_;
-    MeshGeometry cube_mesh_;
-    MeshGeometry pyramid_mesh_;
-    std::array<DrawItem, draw_count> draw_items_{};
-    ComPtr<ID3D12Resource> checker_texture_;
+    std::vector<MeshGeometry> scene_meshes_;
+    std::vector<DrawItem> draw_items_;
+    ComPtr<ID3D12Resource> fallback_texture_;
     ComPtr<ID3D12Fence> fence_;
     D3D12_VIEWPORT viewport_{};
     D3D12_RECT scissor_rect_{};

@@ -44,9 +44,6 @@ InputState poll_input()
     input.down = is_key_down('Q');
     input.reset_camera = is_key_down('R');
     input.culling_key = is_key_down('C');
-    input.tiling_key = is_key_down('T');
-    input.addressing_key = is_key_down('M');
-    input.filtering_key = is_key_down('F');
     input.desaturation_key = is_key_down('G');
     input.mouse_down = is_key_down(VK_LBUTTON);
     POINT cursor{};
