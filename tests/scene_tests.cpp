@@ -70,18 +70,23 @@ int main()
         require(scene.objects()[1].use_linear_filter && !scene.objects()[1].use_clamp_sampler,
             "Initial pyramid sampling mode changed");
         vr::InputState input;
+        require(scene.desaturation_enabled(), "Desaturation should start enabled");
+        input.desaturation_key = true;
         input.filtering_key = input.addressing_key = input.tiling_key = input.culling_key = true;
         scene.update(input);
         require(!scene.objects()[1].use_linear_filter && scene.objects()[1].use_clamp_sampler &&
-            near(scene.objects()[1].uv_scale_offset[0], 3) && !scene.back_face_culling_enabled(),
+            near(scene.objects()[1].uv_scale_offset[0], 3) && !scene.back_face_culling_enabled() &&
+            !scene.desaturation_enabled(),
             "Toggle key press did not update scene settings");
         scene.update(input);
-        require(!scene.objects()[1].use_linear_filter && !scene.back_face_culling_enabled(),
+        require(!scene.objects()[1].use_linear_filter && !scene.back_face_culling_enabled() &&
+            !scene.desaturation_enabled(),
             "Holding a key toggled it repeatedly");
         scene.update({});
         scene.update(input);
         require(scene.objects()[1].use_linear_filter && !scene.objects()[1].use_clamp_sampler &&
-            near(scene.objects()[1].uv_scale_offset[0], 1) && scene.back_face_culling_enabled(),
+            near(scene.objects()[1].uv_scale_offset[0], 1) && scene.back_face_culling_enabled() &&
+            scene.desaturation_enabled(),
             "Second key press did not restore settings");
 
         vr::Scene camera_scene;

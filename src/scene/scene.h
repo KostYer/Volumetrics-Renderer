@@ -28,6 +28,7 @@ public:
     const std::array<SceneObject, object_count>& objects() const { return objects_; }
     const CameraFrame& camera_frame() const { return camera_frame_; }
     bool back_face_culling_enabled() const { return is_back_face_culling_enabled_; }
+    bool desaturation_enabled() const { return is_desaturation_enabled_; }
 
 private:
     void update_camera_from_input(const InputState& input);
@@ -48,5 +49,7 @@ private:
     bool was_m_key_down_ = false;
     bool is_linear_filter_enabled_ = true;
     bool was_f_key_down_ = false;
+    bool is_desaturation_enabled_ = false;
+    bool was_desaturation_key_down_ = false;
 };
 }

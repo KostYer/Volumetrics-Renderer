@@ -8,6 +8,12 @@ void Scene::update(const InputState& input)
 {
     update_camera_from_input(input);
 
+    if (input.desaturation_key && !was_desaturation_key_down_)
+    {
+        is_desaturation_enabled_ = !is_desaturation_enabled_;
+    }
+    was_desaturation_key_down_ = input.desaturation_key;
+
     constexpr float pi = 3.1415926535f;
     const float phase = static_cast<float>(frame_number_ % 960U) / 960.0f;
     const float wave = std::sin(phase * 2.0f * pi);

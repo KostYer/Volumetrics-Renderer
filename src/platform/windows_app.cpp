@@ -47,6 +47,7 @@ InputState poll_input()
     input.tiling_key = is_key_down('T');
     input.addressing_key = is_key_down('M');
     input.filtering_key = is_key_down('F');
+    input.desaturation_key = is_key_down('G');
     input.mouse_down = is_key_down(VK_LBUTTON);
     POINT cursor{};
     input.cursor_valid = GetCursorPos(&cursor) != FALSE;
