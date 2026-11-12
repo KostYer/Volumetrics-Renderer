@@ -115,6 +115,12 @@ void Renderer::create_textured_lit_mesh_pipeline()
     const ComPtr<ID3DBlob> vertex_shader = compile_shader(shader_source, "vertex_main", "vs_5_0");
     const ComPtr<ID3DBlob> pixel_shader = compile_shader(shader_source, "pixel_main", "ps_5_0");
 
+    // Compile the post-process shaders now; the fullscreen PSO will use them next.
+    const ComPtr<ID3DBlob> fullscreen_vertex_shader = compile_shader(
+        fullscreen_shader_source, "fullscreen_vertex", "vs_5_0");
+    const ComPtr<ID3DBlob> desaturate_pixel_shader = compile_shader(
+        desaturate_shader_source, "desaturate_pixel", "ps_5_0");
+
     D3D12_DESCRIPTOR_RANGE srv_range{};
     srv_range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     srv_range.NumDescriptors = 1;
