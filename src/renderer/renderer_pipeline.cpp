@@ -115,7 +115,7 @@ void Renderer::create_textured_lit_mesh_pipeline()
     const ComPtr<ID3DBlob> vertex_shader = compile_shader(shader_source, "vertex_main", "vs_5_0");
     const ComPtr<ID3DBlob> pixel_shader = compile_shader(shader_source, "pixel_main", "ps_5_0");
 
-    // Compile the post-process shaders now; the fullscreen PSO will use them next.
+    // Compile the post-process shaders used by the fullscreen PSO below.
     const ComPtr<ID3DBlob> fullscreen_vertex_shader = compile_shader(
         fullscreen_shader_source, "fullscreen_vertex", "vs_5_0");
     const ComPtr<ID3DBlob> desaturate_pixel_shader = compile_shader(
@@ -233,6 +233,26 @@ void Renderer::create_textured_lit_mesh_pipeline()
     throw_if_failed(
         device_->CreateGraphicsPipelineState(&pipeline_desc, IID_PPV_ARGS(&no_cull_pipeline_state_)),
         "Failed to create no-cull graphics pipeline state.");
+
+    // Reuse the root signature, color output format, and blend/sample settings.
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC fullscreen_desc = pipeline_desc;
+    fullscreen_desc.VS = D3D12_SHADER_BYTECODE{
+        fullscreen_vertex_shader->GetBufferPointer(), fullscreen_vertex_shader->GetBufferSize()};
+    fullscreen_desc.PS = D3D12_SHADER_BYTECODE{
+        desaturate_pixel_shader->GetBufferPointer(), desaturate_pixel_shader->GetBufferSize()};
+
+    // The vertex shader generates positions/UVs from SV_VertexID.
+    fullscreen_desc.InputLayout = D3D12_INPUT_LAYOUT_DESC{nullptr, 0};
+    fullscreen_desc.RasterizerState = rasterizer_state(D3D12_CULL_MODE_NONE);
+
+    // Post-processing writes color without testing or writing scene depth.
+    fullscreen_desc.DepthStencilState.DepthEnable = FALSE;
+    fullscreen_desc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+    fullscreen_desc.DSVFormat = DXGI_FORMAT_UNKNOWN;
+
+    throw_if_failed(
+        device_->CreateGraphicsPipelineState(&fullscreen_desc, IID_PPV_ARGS(&fullscreen_pipeline_state_)),
+        "Failed to create fullscreen graphics pipeline state.");
 }
 
 ID3D12PipelineState* Renderer::current_pipeline_state() const
