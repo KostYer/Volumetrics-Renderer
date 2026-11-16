@@ -65,7 +65,7 @@ D3D12_DEPTH_STENCIL_DESC enabled_depth_stencil_state()
     return depth_stencil;
 }
 
-constexpr std::array<D3D12_INPUT_ELEMENT_DESC, 4> vertex_input_layout()
+constexpr std::array<D3D12_INPUT_ELEMENT_DESC, 3> vertex_input_layout()
 {
     return {{
         {
@@ -87,15 +87,6 @@ constexpr std::array<D3D12_INPUT_ELEMENT_DESC, 4> vertex_input_layout()
             0,
         },
         {
-            "TEXCOORD",
-            0,
-            DXGI_FORMAT_R32G32_FLOAT,
-            0,
-            offsetof(Vertex, uv),
-            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
-            0,
-        },
-        {
             "COLOR",
             0,
             DXGI_FORMAT_R32G32B32A32_FLOAT,
@@ -108,7 +99,7 @@ constexpr std::array<D3D12_INPUT_ELEMENT_DESC, 4> vertex_input_layout()
 }
 }
 
-void Renderer::create_textured_lit_mesh_pipeline()
+void Renderer::create_lit_mesh_pipeline()
 {
     const char* shader_source = scene_shader_source;
 
@@ -121,6 +112,7 @@ void Renderer::create_textured_lit_mesh_pipeline()
     const ComPtr<ID3DBlob> desaturate_pixel_shader = compile_shader(
         desaturate_shader_source, "desaturate_pixel", "ps_5_0");
 
+    // Texture binding and clamp sampler are used only by fullscreen desaturation.
     D3D12_DESCRIPTOR_RANGE srv_range{};
     srv_range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     srv_range.NumDescriptors = 1;
@@ -144,37 +136,24 @@ void Renderer::create_textured_lit_mesh_pipeline()
 
     D3D12_STATIC_SAMPLER_DESC sampler_desc{};
     sampler_desc.Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
-    sampler_desc.AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-    sampler_desc.AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-    sampler_desc.AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    sampler_desc.AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    sampler_desc.AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    sampler_desc.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     sampler_desc.MipLODBias = 0.0f;
     sampler_desc.MaxAnisotropy = 1;
     sampler_desc.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
     sampler_desc.BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_BLACK;
     sampler_desc.MinLOD = 0.0f;
     sampler_desc.MaxLOD = D3D12_FLOAT32_MAX;
-    sampler_desc.ShaderRegister = 0;
+    sampler_desc.ShaderRegister = 1;
     sampler_desc.RegisterSpace = 0;
     sampler_desc.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-
-    // Create each address/filter combination once. Per-draw flags select
-    // the sampler without modifying any static sampler after creation.
-    D3D12_STATIC_SAMPLER_DESC samplers[] = {sampler_desc, sampler_desc, sampler_desc, sampler_desc};
-    samplers[1].ShaderRegister = 1;
-    samplers[1].AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-    samplers[1].AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-    samplers[1].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-    samplers[2].ShaderRegister = 2;
-    samplers[2].Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
-    samplers[3] = samplers[1];
-    samplers[3].ShaderRegister = 3;
-    samplers[3].Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
 
     D3D12_ROOT_SIGNATURE_DESC root_signature_desc{};
     root_signature_desc.NumParameters = static_cast<UINT>(sizeof(root_parameters) / sizeof(root_parameters[0]));
     root_signature_desc.pParameters = root_parameters;
-    root_signature_desc.NumStaticSamplers = static_cast<UINT>(sizeof(samplers) / sizeof(samplers[0]));
-    root_signature_desc.pStaticSamplers = samplers;
+    root_signature_desc.NumStaticSamplers = 1;
+    root_signature_desc.pStaticSamplers = &sampler_desc;
     root_signature_desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
     ComPtr<ID3DBlob> serialized_root_signature;
@@ -205,7 +184,7 @@ void Renderer::create_textured_lit_mesh_pipeline()
             IID_PPV_ARGS(&root_signature_)),
         "Failed to create root signature.");
 
-    constexpr std::array<D3D12_INPUT_ELEMENT_DESC, 4> input_elements = vertex_input_layout();
+    constexpr std::array<D3D12_INPUT_ELEMENT_DESC, 3> input_elements = vertex_input_layout();
 
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline_desc{};
     pipeline_desc.pRootSignature = root_signature_.Get();

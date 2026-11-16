@@ -15,9 +15,6 @@ struct SceneObject
     std::size_t mesh_index = 0;
     ObjectTransform transform{};
     float color_tint[4] = {1, 1, 1, 1};
-    float uv_scale_offset[4] = {1, 1, 0, 0};
-    bool use_clamp_sampler = false;
-    bool use_linear_filter = false;
 };
 
 class Scene

@@ -10,8 +10,7 @@ void Renderer::update_draw_constants()
     for (std::size_t index = 0; index < scene_.objects().size(); ++index)
     {
         const SceneObject& object = scene_.objects()[index];
-        write_draw_constants(static_cast<UINT>(index), object.transform, object.color_tint, object.uv_scale_offset,
-            object.use_clamp_sampler, object.use_linear_filter);
+        write_draw_constants(static_cast<UINT>(index), object.transform, object.color_tint);
     }
 }
 
@@ -41,19 +40,13 @@ FrameShaderConstants Renderer::make_frame_shader_constants(const CameraFrame& fr
 
 DrawConstants Renderer::make_draw_constants(
     const ObjectTransform& object,
-    const float (&color_tint)[4],
-    const float (&uv_scale_offset)[4],
-    bool use_clamp_sampler,
-    bool use_linear_filter) const
+    const float (&color_tint)[4]) const
 {
     const Mat4 model = make_model_matrix(object);
 
     DrawConstants constants{};
     std::memcpy(constants.model, model.m, sizeof(constants.model));
     std::memcpy(constants.color_tint, color_tint, sizeof(constants.color_tint));
-    std::memcpy(constants.uv_scale_offset, uv_scale_offset, sizeof(constants.uv_scale_offset));
-    constants.use_clamp_sampler = use_clamp_sampler ? 1U : 0U;
-    constants.use_linear_filter = use_linear_filter ? 1U : 0U;
     return constants;
 }
 
@@ -66,13 +59,10 @@ void Renderer::write_frame_constants(const CameraFrame& frame)
 void Renderer::write_draw_constants(
     UINT draw_index,
     const ObjectTransform& object,
-    const float (&color_tint)[4],
-    const float (&uv_scale_offset)[4],
-    bool use_clamp_sampler,
-    bool use_linear_filter)
+    const float (&color_tint)[4])
 {
     const DrawConstants constants = make_draw_constants(
-        object, color_tint, uv_scale_offset, use_clamp_sampler, use_linear_filter);
+        object, color_tint);
     std::memcpy(
         current_frame_resources().draw_constants + (static_cast<std::size_t>(draw_index) * draw_constant_stride),
         &constants,

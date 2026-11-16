@@ -94,8 +94,8 @@ The application is organized into the modules below. It already contains:
 
 - A Win32 window and DirectX 12 device, swap chain, command recording, presentation, and resize handling.
 - The four static objects in `assets/scenes/ObjectsSet1.glb`, camera controls, depth testing, and a back-face culling toggle.
-- Inherited basic directional lighting, a plain white fallback texture, and per-draw transforms/tints populated from authored GLB base colors.
-- Existing UV/sampler shader plumbing, ready for the later material lessons. Demo-only T/M/F controls were retired with the procedural scene.
+- Inherited basic directional lighting and per-draw transforms/tints populated from authored GLB base colors.
+- Imported UVs are retained in mesh data for later material lessons; the current mesh shader uses color and lighting only. Demo-only T/M/F controls were retired with the procedural scene.
 - Per-frame command allocators and frame/draw constant buffers protected by fence values.
 
 The completed desaturation side quest also provides an offscreen scene texture and an optional fullscreen pass. The color side quest imports material base-color factors through the existing draw tint. These are existing mechanisms, not a finished scene renderer or passed roadmap milestones. Broader material support, a skybox, the full lighting system, HDR/display processing, volumes, and editor are still roadmap work. Static GLB geometry import is implemented as delegated utility work; it is not a passed lesson.
@@ -114,7 +114,7 @@ The old `src/directx_sandbox.cpp` mixed window management, scene changes, geomet
 | `src/assets/` | GLB decoding and static transform/coordinate conversion into CPU mesh arrays; old procedural helpers remain for regression tests. No GPU allocation. |
 | `src/renderer/renderer.h` | The GPU resource owner and its initialize/render/resize interface. |
 | `src/renderer/renderer.cpp` | Device/swap-chain lifecycle, frame recording, depth/back buffers, resize, and fence synchronization. |
-| `src/renderer/renderer_resources.cpp` | Mesh/texture uploads, descriptors, and mapped constant-buffer allocation. |
+| `src/renderer/renderer_resources.cpp` | Mesh uploads, post-process descriptors, and mapped constant-buffer allocation. |
 | `src/renderer/renderer_constants.cpp` | Conversion of scene data into shader constants and writes into the available frame's buffers. |
 | `src/renderer/renderer_pipeline.cpp` | Root signature, static samplers, input layout, and pipeline states. |
 | `src/renderer/gpu_types.h`, `dx12_helpers.*` | GPU layouts, per-frame resources, and small DirectX helpers. |
@@ -173,7 +173,7 @@ CPU tests are built by default (`BUILD_TESTING=ON`):
 ctest --test-dir out/build/debug --output-on-failure
 ```
 
-The optional GPU test requires a working DirectX 12 adapter. It initializes the renderer in a hidden window, compiles shaders, draws multiple frames with sampler/culling changes, tests minimize/restore and resize, and checks for debug-layer errors when the layer is available:
+The optional GPU test requires a working DirectX 12 adapter. It initializes the renderer in a hidden window, compiles shaders, draws multiple frames with culling/desaturation changes, tests minimize/restore and resize, and checks for debug-layer errors when the layer is available:
 
 ```powershell
 cmake --preset debug -DVR_ENABLE_GPU_TESTS=ON
@@ -191,7 +191,7 @@ The earlier `debug-asan` build could not link because this MSVC installation lac
 | C | Toggle back-face culling |
 | G | Toggle fullscreen desaturation (currently starts disabled) |
 
-The imported scene uses authored material base colors, a plain white fallback texture, and the inherited directional lighting. T/M/F were specific to the retired procedural demo. The editor will be introduced in later blocks.
+The imported scene uses authored material base colors and the inherited directional lighting, without mesh texture sampling. T/M/F were specific to the retired procedural demo. The editor will be introduced in later blocks.
 
 ## Static GLB import utility
 
@@ -199,12 +199,13 @@ The active asset is `assets/scenes/ObjectsSet1.glb`. Every application/test buil
 
 `src/assets/gltf_import.cpp` uses vendored [cgltf 1.15](https://github.com/jkuhlmann/cgltf/tree/v1.15) (MIT; `third_party/cgltf/`). It reads the selected scene and converts each mesh primitive into our CPU `MeshData`, baking ancestor/node transforms into positions and inverse-transpose transforms into normalized normals. It negates Z to convert glTF's right-handed coordinates to the renderer's left-handed world and corrects index winding, including mirrored nodes. Each occurrence currently gets its own static mesh buffers; GPU sharing/instancing is not implemented.
 
-Supported: embedded uncompressed GLB, static triangles, dense float positions/normals, optional float UVs, and unsigned 8/16/32-bit source indices whose values fit the current 16-bit mesh path (at most 65536 vertices per primitive). Non-indexed triangles also work. Each primitive's material `pbrMetallicRoughness.baseColorFactor` is copied as linear RGBA into `ImportedMesh::base_color`, then into `SceneObject::color_tint`; missing material/color data defaults to white. Factors must be finite and within [0, 1]. White vertex color and a 1x1 white texture preserve the tint in the existing non-PBR shader. Textures, other material properties (including alpha modes and double-sided flags), lights, cameras, and vertex colors from the file are not imported. Sparse accessors, compression, required extensions, skinning, animation, morph targets, singular transforms, and oversized meshes are rejected with a file-specific error. The current file-size limit is 256 MiB.
+Supported: embedded uncompressed GLB, static triangles, dense float positions/normals, optional float UVs, and unsigned 8/16/32-bit source indices whose values fit the current 16-bit mesh path (at most 65536 vertices per primitive). Non-indexed triangles also work. Each primitive's material `pbrMetallicRoughness.baseColorFactor` is copied as linear RGBA into `ImportedMesh::base_color`, then into `SceneObject::color_tint`; missing material/color data defaults to white. Factors must be finite and within [0, 1]. White vertex color preserves the tint in the existing non-PBR shader, which multiplies it by lighting without sampling a mesh texture. Textures, other material properties (including alpha modes and double-sided flags), lights, cameras, and vertex colors from the file are not imported. Sparse accessors, compression, required extensions, skinning, animation, morph targets, singular transforms, and oversized meshes are rejected with a file-specific error. The current file-size limit is 256 MiB.
 
 `Renderer::create_scene_mesh_resources` uploads the decoded arrays using the existing upload buffers, copy commands, barriers, and fence wait. The procedural meshes no longer appear in the active scene. Mesh and draw vectors replace the fixed two-object arrays, and each buffered frame has a constant-buffer slot per imported draw, allocated at startup. `Scene::set_imported_geometry` sets static identity draw transforms (placement is already baked) and computes initial camera framing from bounds. The existing yaw-only camera and demonstration projection remain; conventional near/far projection and movement/timing are still rendering work.
 
 ## Current handoff
 
+- **Texture cleanup (2026-11-16, requested utility):** removed the legacy `checker_texture` sampling path, its 1x1 white fallback resource/upload, mesh samplers, and unused per-draw UV/sampler settings. Mesh shading now multiplies vertex color, authored tint, and existing lighting. UVs remain in imported mesh data. The fullscreen desaturation texture/sampler remain, with its SRV in the sole heap slot. UTF-8 debug-directx build and all four test suites passed, including runtime shader compilation and GPU debug-layer validation (`out/build/debug-directx/Testing/Temporary/LastTest.log`). No visual comparison was performed; appearance is expected to be unchanged because the removed sample was white. This utility does not advance the active 4.S1 exercise/question below.
 - **State (2026-11-13):** static import utility and the user-requested authored-color side quest are implemented. The user explicitly requested skybox learning now, in minimal logical steps; bring this portion of milestone 4 forward without marking intervening milestones passed or skipped. Active block: **4.S1 - Sky color depends on viewing direction** (explanation only). No formal learning block has been passed. Keep chat responses short.
 - **Course status:** 1.1a's sole question was explicitly skipped with the import teaching work (0/1 answered, not passed); exact former question: "Why would copying the Cube's raw position bytes into our existing vertex buffer fail, even though those bytes contain valid floats?" No answer/misunderstanding was recorded. 1.1b decoding and 1.1c upload/display were handled by the assistant as utility work, not learner exercises. Import/layout/upload understanding remains unverified; do not resume that quiz automatically. Current skybox verification is recorded separately below.
 - **Skybox small-block plan:** 4.S1 viewing direction versus camera position; 4.S2 a dedicated fullscreen sky draw with a simple visible gradient; 4.S3 derive world viewing directions from screen position and camera rotation; 4.S4 prepare/upload a six-face cubemap; 4.S5 bind/sample it using those directions. Split further if API setup becomes too large. Reuse existing fullscreen machinery; sky is a renderer background, not another procedural scene object. Other milestone 4 features remain deferred.

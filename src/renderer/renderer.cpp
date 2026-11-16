@@ -57,11 +57,11 @@ void Renderer::initialize(HWND window)
 
     create_window_size_dependent_resources();
     create_command_recording_objects();
-    create_textured_lit_mesh_pipeline();
+    create_lit_mesh_pipeline();
     create_gpu_synchronization_objects();
     create_scene_mesh_resources();
     create_scene_draw_items();
-    create_scene_texture_resources(); // must be after create_window_size_dependent_resources because of desaturate texutre timing // TODO: refactor this
+    create_scene_texture_resources(); // The desaturation render target must already exist.
     create_scene_constant_buffers();
 }
 
@@ -211,9 +211,6 @@ void Renderer::render(const InputState& input)
 
     update_draw_constants();
     command_list_->SetGraphicsRootSignature(root_signature_.Get());
-    ID3D12DescriptorHeap* shader_visible_heaps[] = {srv_heap_.Get()};
-    command_list_->SetDescriptorHeaps(1, shader_visible_heaps);
-    command_list_->SetGraphicsRootDescriptorTable(2, srv_heap_->GetGPUDescriptorHandleForHeapStart());
     command_list_->SetPipelineState(current_pipeline_state());
     command_list_->RSSetViewports(1, &viewport_);
     command_list_->RSSetScissorRects(1, &scissor_rect_);
@@ -245,16 +242,13 @@ void Renderer::render(const InputState& input)
 
         command_list_->OMSetRenderTargets(1, &render_target_view, FALSE, nullptr);
 
-        // The mesh pass already bound the shared root signature and SRV heap.
+        // The mesh pass already bound the shared root signature.
+        ID3D12DescriptorHeap* shader_visible_heaps[] = {srv_heap_.Get()};
+        command_list_->SetDescriptorHeaps(1, shader_visible_heaps);
         command_list_->SetPipelineState(fullscreen_pipeline_state_.Get());
 
-        // Slot 0 = white fallback texture; slot 1 = desaturate_rt_.
-        auto scene_srv = srv_heap_->GetGPUDescriptorHandleForHeapStart();
-        scene_srv.ptr += device_->GetDescriptorHandleIncrementSize(
-            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
         // Root parameter 2 supplies the texture at shader register t0.
-        command_list_->SetGraphicsRootDescriptorTable(2, scene_srv);
+        command_list_->SetGraphicsRootDescriptorTable(2, srv_heap_->GetGPUDescriptorHandleForHeapStart());
 
         // Generate one fullscreen triangle from vertex IDs 0, 1, 2; no mesh indices.
         command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);

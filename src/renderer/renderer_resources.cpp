@@ -42,7 +42,7 @@ void Renderer::create_scene_draw_items()
 
 void Renderer::create_scene_texture_resources()
 {
-    create_fallback_texture();
+    create_srv_heap();
     add_desaturate_texture();
 }
 
@@ -201,15 +201,7 @@ MeshGeometry Renderer::upload_mesh_geometry(const MeshData& data)
     return mesh;
 }
 
-void Renderer::create_fallback_texture()
-{
-    constexpr std::uint32_t white = 0xFFFFFFFFU;
-    fallback_texture_ = upload_texture_2d(&white, 1, 1, fallback_texture_format);
-    create_texture_srv(fallback_texture_.Get());
-}
-    
-    
- void Renderer::add_desaturate_texture()
+void Renderer::add_desaturate_texture()
 {
     D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc{};
     srv_desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
@@ -220,178 +212,19 @@ void Renderer::create_fallback_texture()
     srv_desc.Texture2D.PlaneSlice = 0;
     srv_desc.Texture2D.ResourceMinLODClamp = 0.0f;
 
-   
-    const UINT srv_descriptor_size = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-    
-
-    D3D12_CPU_DESCRIPTOR_HANDLE srv_handle =
-        srv_heap_->GetCPUDescriptorHandleForHeapStart();
-
-    srv_handle.ptr += static_cast<SIZE_T>(srv_descriptor_size); // Slot 1
-
-    device_->CreateShaderResourceView(desaturate_rt_.Get(), &srv_desc, srv_handle);
+    device_->CreateShaderResourceView(desaturate_rt_.Get(), &srv_desc, srv_heap_->GetCPUDescriptorHandleForHeapStart());
 }
-    
- 
 
-ComPtr<ID3D12Resource> Renderer::upload_texture_2d(
-    const std::uint32_t* pixels,
-    UINT width,
-    UINT height,
-    DXGI_FORMAT format)
-{
-    D3D12_HEAP_PROPERTIES default_heap_properties{};
-    default_heap_properties.Type = D3D12_HEAP_TYPE_DEFAULT;
-    default_heap_properties.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_UNKNOWN;
-    default_heap_properties.MemoryPoolPreference = D3D12_MEMORY_POOL_UNKNOWN;
-    default_heap_properties.CreationNodeMask = 1;
-    default_heap_properties.VisibleNodeMask = 1;
-
-    D3D12_RESOURCE_DESC texture_desc{};
-    texture_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    texture_desc.Alignment = 0;
-    texture_desc.Width = width;
-    texture_desc.Height = height;
-    texture_desc.DepthOrArraySize = 1;
-    texture_desc.MipLevels = 1;
-    texture_desc.Format = format;
-    texture_desc.SampleDesc.Count = 1;
-    texture_desc.SampleDesc.Quality = 0;
-    texture_desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-    texture_desc.Flags = D3D12_RESOURCE_FLAG_NONE;
-
-    ComPtr<ID3D12Resource> texture;
-    throw_if_failed(
-        device_->CreateCommittedResource(
-            &default_heap_properties,
-            D3D12_HEAP_FLAG_NONE,
-            &texture_desc,
-            D3D12_RESOURCE_STATE_COPY_DEST,
-            nullptr,
-            IID_PPV_ARGS(&texture)),
-        "Failed to create texture.");
-
-    D3D12_PLACED_SUBRESOURCE_FOOTPRINT upload_footprint{};
-    UINT upload_row_count = 0;
-    UINT64 upload_row_size = 0;
-    UINT64 upload_buffer_size = 0;
-    device_->GetCopyableFootprints(
-        &texture_desc,
-        0,
-        1,
-        0,
-        &upload_footprint,
-        &upload_row_count,
-        &upload_row_size,
-        &upload_buffer_size);
-
-    D3D12_HEAP_PROPERTIES upload_heap_properties{};
-    upload_heap_properties.Type = D3D12_HEAP_TYPE_UPLOAD;
-    upload_heap_properties.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_UNKNOWN;
-    upload_heap_properties.MemoryPoolPreference = D3D12_MEMORY_POOL_UNKNOWN;
-    upload_heap_properties.CreationNodeMask = 1;
-    upload_heap_properties.VisibleNodeMask = 1;
-
-    D3D12_RESOURCE_DESC upload_desc{};
-    upload_desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    upload_desc.Alignment = 0;
-    upload_desc.Width = upload_buffer_size;
-    upload_desc.Height = 1;
-    upload_desc.DepthOrArraySize = 1;
-    upload_desc.MipLevels = 1;
-    upload_desc.Format = DXGI_FORMAT_UNKNOWN;
-    upload_desc.SampleDesc.Count = 1;
-    upload_desc.SampleDesc.Quality = 0;
-    upload_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    upload_desc.Flags = D3D12_RESOURCE_FLAG_NONE;
-
-    ComPtr<ID3D12Resource> texture_upload_buffer;
-    throw_if_failed(
-        device_->CreateCommittedResource(
-            &upload_heap_properties,
-            D3D12_HEAP_FLAG_NONE,
-            &upload_desc,
-            D3D12_RESOURCE_STATE_GENERIC_READ,
-            nullptr,
-            IID_PPV_ARGS(&texture_upload_buffer)),
-        "Failed to create checker texture upload buffer.");
-
-    constexpr D3D12_RANGE read_range{0, 0};
-    void* mapped_data = nullptr;
-    throw_if_failed(texture_upload_buffer->Map(0, &read_range, &mapped_data), "Failed to map checker texture upload buffer.");
-
-    std::uint8_t* upload_bytes = static_cast<std::uint8_t*>(mapped_data) + upload_footprint.Offset;
-    const UINT source_row_bytes = width * sizeof(std::uint32_t);
-    for (UINT y = 0; y < height; ++y)
-    {
-        std::memcpy(
-            upload_bytes + (static_cast<std::size_t>(y) * upload_footprint.Footprint.RowPitch),
-            pixels + (static_cast<std::size_t>(y) * width),
-            source_row_bytes);
-    }
-    texture_upload_buffer->Unmap(0, nullptr);
-
-    throw_if_failed(
-        current_frame_resources().command_allocator->Reset(),
-        "Failed to reset command allocator for texture upload.");
-    throw_if_failed(
-        command_list_->Reset(current_frame_resources().command_allocator.Get(), nullptr),
-        "Failed to reset command list for texture upload.");
-
-    D3D12_TEXTURE_COPY_LOCATION destination{};
-    destination.pResource = texture.Get();
-    destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-    destination.SubresourceIndex = 0;
-
-    D3D12_TEXTURE_COPY_LOCATION source{};
-    source.pResource = texture_upload_buffer.Get();
-    source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-    source.PlacedFootprint = upload_footprint;
-
-    command_list_->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
-
-    D3D12_RESOURCE_BARRIER texture_ready = transition_barrier(
-        texture.Get(),
-        D3D12_RESOURCE_STATE_COPY_DEST,
-        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    command_list_->ResourceBarrier(1, &texture_ready);
-
-    throw_if_failed(command_list_->Close(), "Failed to close texture upload command list.");
-
-    ID3D12CommandList* command_lists[] = {command_list_.Get()};
-    command_queue_->ExecuteCommandLists(1, command_lists);
-    wait_for_gpu();
-
-    return texture;
-}
-    
-    
 void Renderer::create_srv_heap()
 {
     D3D12_DESCRIPTOR_HEAP_DESC srv_heap_desc{};
-    srv_heap_desc.NumDescriptors = 2;
+    srv_heap_desc.NumDescriptors = 1;
     srv_heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     srv_heap_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 
     throw_if_failed(
         device_->CreateDescriptorHeap(&srv_heap_desc, IID_PPV_ARGS(&srv_heap_)),
         "Failed to create shader resource descriptor heap.");
-}
-
-void Renderer::create_texture_srv(ID3D12Resource* texture)
-{
-    create_srv_heap();
-
-    D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc{};
-    srv_desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    srv_desc.Format = fallback_texture_format;
-    srv_desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-    srv_desc.Texture2D.MostDetailedMip = 0;
-    srv_desc.Texture2D.MipLevels = 1;
-    srv_desc.Texture2D.PlaneSlice = 0;
-    srv_desc.Texture2D.ResourceMinLODClamp = 0.0f;
-
-    device_->CreateShaderResourceView(texture, &srv_desc, srv_heap_->GetCPUDescriptorHandleForHeapStart());
 }
 
 void Renderer::create_frame_constant_buffers()

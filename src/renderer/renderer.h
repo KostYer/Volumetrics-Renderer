@@ -44,34 +44,21 @@ private:
     void create_depth_stencil();
     void create_desaturate_rt();
     void create_command_recording_objects();
-    void create_textured_lit_mesh_pipeline();
+    void create_lit_mesh_pipeline();
     void update_viewport_and_scissor();
     MeshGeometry upload_mesh_geometry(const MeshData& data);
-    void create_fallback_texture();
-    ComPtr<ID3D12Resource> upload_texture_2d(
-        const std::uint32_t* pixels,
-        UINT width,
-        UINT height,
-        DXGI_FORMAT format);
-    void create_texture_srv(ID3D12Resource* texture);
     void create_frame_constant_buffers();
     void create_draw_constant_buffers();
     void update_draw_constants();
     FrameShaderConstants make_frame_shader_constants(const CameraFrame& frame) const;
     DrawConstants make_draw_constants(
         const ObjectTransform& object,
-        const float (&color_tint)[4],
-        const float (&uv_scale_offset)[4],
-        bool use_clamp_sampler,
-        bool use_linear_filter) const;
+        const float (&color_tint)[4]) const;
     void write_frame_constants(const CameraFrame& frame);
     void write_draw_constants(
         UINT draw_index,
         const ObjectTransform& object,
-        const float (&color_tint)[4],
-        const float (&uv_scale_offset)[4],
-        bool use_clamp_sampler,
-        bool use_linear_filter);
+        const float (&color_tint)[4]);
     ID3D12PipelineState* current_pipeline_state() const;
     void create_fence();
     void wait_for_gpu();
@@ -103,7 +90,6 @@ private:
     ComPtr<ID3D12PipelineState> no_cull_pipeline_state_;
     std::vector<MeshGeometry> scene_meshes_;
     std::vector<DrawItem> draw_items_;
-    ComPtr<ID3D12Resource> fallback_texture_;
     ComPtr<ID3D12Fence> fence_;
     D3D12_VIEWPORT viewport_{};
     D3D12_RECT scissor_rect_{};

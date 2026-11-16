@@ -19,24 +19,17 @@ constexpr UINT window_width = 960;
 constexpr UINT window_height = 540;
 constexpr DXGI_FORMAT back_buffer_format = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr DXGI_FORMAT depth_buffer_format = DXGI_FORMAT_D32_FLOAT;
-constexpr DXGI_FORMAT fallback_texture_format = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr DXGI_FORMAT desaturate_texture_format = DXGI_FORMAT_R8G8B8A8_UNORM;
 
 struct DrawConstants
 {
     float model[4][4];
     float color_tint[4];
-    float uv_scale_offset[4]; // XY: scale, ZW: offset, matching the HLSL float4.
-    std::uint32_t use_clamp_sampler;
-    std::uint32_t use_linear_filter;
-    std::uint32_t sampler_padding[2]; // Complete the matching HLSL 16-byte row.
 };
 
 static_assert(std::is_standard_layout_v<DrawConstants>);
-static_assert(offsetof(DrawConstants, uv_scale_offset) == 80);
-static_assert(offsetof(DrawConstants, use_clamp_sampler) == 96);
-static_assert(offsetof(DrawConstants, use_linear_filter) == 100);
-static_assert(sizeof(DrawConstants) == 112);
+static_assert(offsetof(DrawConstants, color_tint) == 64);
+static_assert(sizeof(DrawConstants) == 80);
 
 struct FrameShaderConstants
 {
