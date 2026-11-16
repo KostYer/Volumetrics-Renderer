@@ -101,8 +101,18 @@ int main(int argc, char** argv)
         require(missing_rejected, "Missing scene was silently accepted");
 
         vr::Scene scene;
-        scene.set_imported_geometry(imported.meshes.size(), imported.bounds_min, imported.bounds_max, 16.0f/9.0f);
+        scene.set_imported_geometry(imported, 16.0f/9.0f);
         require(scene.objects().size() == 4 && scene.objects()[3].mesh_index == 3, "Draw mapping failed");
+        // Authored blue cube, unassigned tall cube, green sphere, orange plane.
+        constexpr float expected_colors[4][4] = {
+            {0.02689158f, 0.06159412f, 0.80000746f, 1},
+            {1, 1, 1, 1},
+            {0.05757965f, 0.80009377f, 0.09058081f, 1},
+            {0.80000746f, 0.31661898f, 0.16401286f, 1}};
+        for (std::size_t draw = 0; draw < 4; ++draw)
+            for (int channel = 0; channel < 4; ++channel)
+                require(near(scene.objects()[draw].color_tint[channel], expected_colors[draw][channel]),
+                    "Authored base color / white fallback did not reach the draw tint");
         const auto initial_camera = scene.camera_frame().camera;
         scene.update({});
         require(scene.objects()[0].transform.position[0] == 0, "Imported geometry should stay static");

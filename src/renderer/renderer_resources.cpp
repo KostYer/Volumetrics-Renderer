@@ -25,7 +25,7 @@ void Renderer::create_scene_mesh_resources()
     scene_meshes_.reserve(imported.meshes.size());
     for (const ImportedMesh& mesh : imported.meshes)
         scene_meshes_.push_back(upload_mesh_geometry(mesh.geometry));
-    scene_.set_imported_geometry(imported.meshes.size(), imported.bounds_min, imported.bounds_max,
+    scene_.set_imported_geometry(imported,
         static_cast<float>(current_width_) / static_cast<float>(current_height_));
 }
 

@@ -1,4 +1,5 @@
 #include "scene/scene.h"
+#include "assets/gltf_import.h"
 
 #include <cmath>
 #include <algorithm>
@@ -6,16 +7,22 @@
 
 namespace vr
 {
-void Scene::set_imported_geometry(std::size_t mesh_count, const float (&bounds_min)[3],
-    const float (&bounds_max)[3], float aspect_ratio)
+void Scene::set_imported_geometry(const ImportedScene& imported, float aspect_ratio)
 {
+    const auto mesh_count = imported.meshes.size();
+    const auto& bounds_min = imported.bounds_min;
+    const auto& bounds_max = imported.bounds_max;
     if (mesh_count == 0 || !std::isfinite(aspect_ratio) || aspect_ratio <= 0)
         throw std::invalid_argument("Cannot frame an empty scene or invalid aspect ratio.");
     for (int axis = 0; axis < 3; ++axis)
         if (!std::isfinite(bounds_min[axis]) || !std::isfinite(bounds_max[axis]) || bounds_min[axis] > bounds_max[axis])
             throw std::invalid_argument("Invalid imported scene bounds.");
     objects_.assign(mesh_count, SceneObject{});
-    for (std::size_t index = 0; index < mesh_count; ++index) objects_[index].mesh_index = index;
+    for (std::size_t index = 0; index < mesh_count; ++index)
+    {
+        objects_[index].mesh_index = index;
+        std::copy_n(imported.meshes[index].base_color, 4, objects_[index].color_tint);
+    }
 
     // A useful initial view of this static scene; preserve authored geometry scale.
     const float half_width = (bounds_max[0] - bounds_min[0]) * 0.5f;

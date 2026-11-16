@@ -213,7 +213,18 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
                 {
                     ImportedMesh mesh;
                     mesh.name = node->name ? node->name : "Mesh";
-                    mesh.geometry = decode_primitive(node->mesh->primitives[i], transform);
+                    const auto& primitive = node->mesh->primitives[i];
+                    mesh.geometry = decode_primitive(primitive, transform);
+                    if (primitive.material && primitive.material->has_pbr_metallic_roughness)
+                    {
+                        const auto& color = primitive.material->pbr_metallic_roughness.base_color_factor;
+                        for (int channel = 0; channel < 4; ++channel)
+                        {
+                            require(std::isfinite(color[channel]) && color[channel] >= 0 && color[channel] <= 1,
+                                "Material base color must be finite and within [0, 1].");
+                            mesh.base_color[channel] = color[channel];
+                        }
+                    }
                     for (const Vertex& vertex : mesh.geometry.vertices)
                         for (int axis = 0; axis < 3; ++axis)
                         {

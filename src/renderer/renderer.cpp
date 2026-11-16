@@ -204,7 +204,7 @@ void Renderer::render(const InputState& input)
 
     command_list_->OMSetRenderTargets(1, &scene_render_target_view, FALSE, &depth_stencil_view);
 
-    constexpr float clear_color[] = {0.0f, 0.25f, 0.85f, 1.0f};
+    constexpr float clear_color[] = {0.85f, 0.85f, 0.85f, 1.0f};
    
     command_list_->ClearRenderTargetView(scene_render_target_view, clear_color, 0, nullptr);
     command_list_->ClearDepthStencilView(depth_stencil_view, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);

@@ -8,6 +8,8 @@
 
 namespace vr
 {
+struct ImportedScene;
+
 struct SceneObject
 {
     std::size_t mesh_index = 0;
@@ -21,8 +23,7 @@ struct SceneObject
 class Scene
 {
 public:
-    void set_imported_geometry(std::size_t mesh_count, const float (&bounds_min)[3],
-        const float (&bounds_max)[3], float aspect_ratio);
+    void set_imported_geometry(const ImportedScene& imported, float aspect_ratio);
     void update(const InputState& input);
     const std::vector<SceneObject>& objects() const { return objects_; }
     const CameraFrame& camera_frame() const { return camera_frame_; }
