@@ -1,6 +1,7 @@
 #include "math/transforms.h"
 
 #include <cmath>
+#include <numbers>
 
 namespace vr
 {
@@ -36,6 +37,12 @@ Mat4 make_model_matrix(const ObjectTransform& object)
         {-s, 0.0f, c, tz},
         {0.0f, 0.0f, 0.0f, 1.0f},
     }};
+}
+
+float projection_scale_from_vertical_fov(float vertical_fov_degrees)
+{
+    const float radians = vertical_fov_degrees * (std::numbers::pi_v<float> / 180.0f);
+    return 1.0f / std::tan(radians * 0.5f);
 }
 
 Mat4 make_projection_matrix(const CameraFrame& frame, float aspect_ratio)

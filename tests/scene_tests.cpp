@@ -3,6 +3,7 @@
 #include "math/transforms.h"
 #include "scene/scene.h"
 
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -21,7 +22,7 @@ bool near(float a, float b)
 
 void check_projection_proportions(float width, float height)
 {
-    const vr::CameraFrame frame{{{0, 0, 0}, 0}, 1.15f, 0.25f, -0.10f};
+    const vr::CameraFrame frame{{{0, 0, 0}, 0}, 1.15f, 0.1f, 100.0f};
     const auto projection = vr::make_projection_matrix(frame, width / height);
     // Project equal horizontal/vertical world-space edges at the same depth.
     // After perspective divide and viewport mapping, their pixel lengths must match.
@@ -32,12 +33,79 @@ void check_projection_proportions(float width, float height)
     require(near(projection.m[1][1], frame.projection_scale), "Resize changed vertical framing");
 }
 
+void check_projection_depth(float near_plane, float far_plane)
+{
+    const vr::CameraFrame frame{{{0, 0, 0}, 0}, 2.15f, near_plane, far_plane};
+    const auto projection = vr::make_projection_matrix(frame, 16.0f / 9.0f);
+    const auto project = [&projection](float z)
+    {
+        const float point[4] = {0.3f, 0.2f, z, 1.0f};
+        std::array<float, 4> clip{};
+        for (int row = 0; row < 4; ++row)
+            for (int column = 0; column < 4; ++column)
+                clip[row] += projection.m[row][column] * point[column];
+        return clip;
+    };
+    const auto near_clip = project(near_plane);
+    const auto far_clip = project(far_plane);
+    require(near(near_clip[2] / near_clip[3], 0.0f), "Near plane does not map to depth zero");
+    require(near(far_clip[2] / far_clip[3], 1.0f), "Far plane does not map to depth one");
+    const auto too_close = project(near_plane * 0.5f);
+    const auto too_far = project(far_plane * 2.0f);
+    require(too_close[2] < 0.0f, "Geometry before near plane is not clipped");
+    require(too_far[2] > too_far[3], "Geometry beyond far plane is not clipped");
+    const auto closer = project(near_plane + (far_plane - near_plane) * 0.25f);
+    const auto farther = project(near_plane + (far_plane - near_plane) * 0.75f);
+    const float closer_depth = closer[2] / closer[3];
+    const float farther_depth = farther[2] / farther[3];
+    require(0.0f < closer_depth && closer_depth < farther_depth && farther_depth < 1.0f,
+        "Interior depth does not preserve near-to-far ordering");
+    require(near(near_clip[3], near_plane) && near(far_clip[3], far_plane),
+        "Projection no longer uses view Z for perspective division");
+}
+
 void check_mesh(const vr::MeshData& mesh, std::size_t vertices, std::size_t indices)
 {
     require(mesh.vertices.size() == vertices && mesh.indices.size() == indices,
         "Primitive vertex/index counts changed");
     for (std::uint16_t index : mesh.indices)
         require(index < mesh.vertices.size(), "Primitive has an invalid index");
+}
+
+void check_fov()
+{
+    const float scale60 = vr::projection_scale_from_vertical_fov(60.0f);
+    const float scale90 = vr::projection_scale_from_vertical_fov(90.0f);
+    require(near(scale60, std::sqrt(3.0f)) && near(scale90, 1.0f),
+        "Vertical FOV does not produce the expected lens scale");
+    require(vr::projection_scale_from_vertical_fov(30.0f) > scale60,
+        "Narrower FOV should magnify the scene");
+    const auto lens60 = vr::make_projection_matrix({{{0, 0, 0}, 0}, scale60, 0.1f, 100.0f}, 16.0f/9.0f);
+    const auto lens90 = vr::make_projection_matrix({{{0, 0, 0}, 0}, scale90, 0.1f, 100.0f}, 16.0f/9.0f);
+    require(lens90.m[0][0] < lens60.m[0][0] && lens90.m[1][1] < lens60.m[1][1],
+        "Wider FOV should reduce both screen extents at fixed depth");
+}
+
+void check_initial_framing(const vr::ImportedScene& imported, float aspect_ratio)
+{
+    vr::Scene scene;
+    scene.set_imported_geometry(imported, aspect_ratio);
+    const auto& frame = scene.camera_frame();
+    const auto view_projection = vr::multiply(vr::make_projection_matrix(frame, aspect_ratio),
+        vr::make_view_matrix(frame.camera));
+    for (int corner = 0; corner < 8; ++corner)
+    {
+        float point[4] = {0, 0, 0, 1};
+        for (int axis = 0; axis < 3; ++axis)
+            point[axis] = (corner & (1 << axis)) ? imported.bounds_max[axis] : imported.bounds_min[axis];
+        float clip[4]{};
+        for (int row = 0; row < 4; ++row)
+            for (int column = 0; column < 4; ++column)
+                clip[row] += view_projection.m[row][column] * point[column];
+        require(clip[3] > 0 && std::abs(clip[0]) < clip[3] && std::abs(clip[1]) < clip[3],
+            "Initial camera does not fit all scene bounds in the viewport");
+        require(clip[2] >= 0 && clip[2] < clip[3], "Initial scene bounds are depth-clipped");
+    }
 }
 }
 
@@ -49,6 +117,9 @@ int main(int argc, char** argv)
         check_projection_proportions(1200, 400);
         check_projection_proportions(400, 900);
         check_projection_proportions(600, 600);
+        check_projection_depth(0.1f, 100.0f);
+        check_projection_depth(2.0f, 20.0f);
+        check_fov();
 
         check_mesh(vr::make_cube_mesh(), 24, 36);
         check_mesh(vr::make_pyramid_mesh(), 16, 18);
@@ -68,6 +139,8 @@ int main(int argc, char** argv)
         require(argc > 0, "Missing executable path");
         const auto asset = std::filesystem::absolute(argv[0]).parent_path() / "assets/scenes/ObjectsSet1.glb";
         const auto imported = vr::load_glb_scene(asset);
+        check_initial_framing(imported, 16.0f/9.0f);
+        check_initial_framing(imported, 4.0f/9.0f);
         require(imported.meshes.size() == 4, "Authored scene should have four mesh draws");
         check_mesh(imported.meshes[0].geometry, 24, 36);
         check_mesh(imported.meshes[1].geometry, 24, 36);
@@ -102,6 +175,9 @@ int main(int argc, char** argv)
 
         vr::Scene scene;
         scene.set_imported_geometry(imported, 16.0f/9.0f);
+        require(near(scene.camera_frame().near_plane, 0.1f) &&
+            near(scene.camera_frame().far_plane, 100.0f) &&
+            near(scene.camera_frame().projection_scale, std::sqrt(3.0f)), "Scene projection settings changed");
         require(scene.objects().size() == 4 && scene.objects()[3].mesh_index == 3, "Draw mapping failed");
         // Authored blue cube, unassigned tall cube, green sphere, orange plane.
         constexpr float expected_colors[4][4] = {

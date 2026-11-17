@@ -31,7 +31,9 @@ void Scene::set_imported_geometry(const ImportedScene& imported, float aspect_ra
     reset_camera_position_[1] = bounds_min[1] + (std::max)(height * 0.8f, 1.0f);
     const float vertical_extent = (std::max)(reset_camera_position_[1] - bounds_min[1],
         bounds_max[1] - reset_camera_position_[1]);
-    const float distance = 1.25f * (std::max)(half_width * 1.15f / aspect_ratio, vertical_extent * 1.15f);
+    
+    float projection_scale = projection_scale_from_vertical_fov(vertical_fov_degrees_);
+    const float distance = 1.25f * (std::max)(half_width * projection_scale / aspect_ratio, vertical_extent * projection_scale);
     reset_camera_position_[2] = bounds_min[2] - (std::max)(distance, 1.0f);
     InputState reset{};
     reset.reset_camera = true;
@@ -47,10 +49,12 @@ void Scene::update(const InputState& input)
         is_desaturation_enabled_ = !is_desaturation_enabled_;
     }
     was_desaturation_key_down_ = input.desaturation_key;
+    
+    float projection_scale = projection_scale_from_vertical_fov(vertical_fov_degrees_);
 
     camera_frame_ = CameraFrame{
         CameraState{{camera_position_[0], camera_position_[1], camera_position_[2]}, camera_yaw_radians_},
-        projection_scale_, near_plane_, far_plane_};
+        projection_scale, near_plane_, far_plane_};
 
 }
 
