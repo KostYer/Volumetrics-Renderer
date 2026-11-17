@@ -18,8 +18,8 @@ struct CameraFrame
 {
     CameraState camera;
     float projection_scale; // Vertical projection scale; horizontal scale also uses viewport aspect.
-    float depth_bias;
-    float depth_scale;
+    float near_plane;
+    float far_plane;
 };
 
 struct Mat4

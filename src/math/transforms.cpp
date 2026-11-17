@@ -40,10 +40,13 @@ Mat4 make_model_matrix(const ObjectTransform& object)
 
 Mat4 make_projection_matrix(const CameraFrame& frame, float aspect_ratio)
 {
+    float A = frame.far_plane / (frame.far_plane - frame.near_plane);
+    float B = -1.0f * A * frame.near_plane;
+    
     return Mat4{{
         {frame.projection_scale / aspect_ratio, 0.0f, 0.0f, 0.0f},
         {0.0f, frame.projection_scale, 0.0f, 0.0f},
-        {0.0f, 0.0f, frame.depth_bias, frame.depth_scale},
+        {0.0f, 0.0f, A, B},
         {0.0f, 0.0f, 1.0f, 0.0f},
     }};
 }

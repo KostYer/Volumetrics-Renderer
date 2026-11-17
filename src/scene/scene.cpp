@@ -50,7 +50,7 @@ void Scene::update(const InputState& input)
 
     camera_frame_ = CameraFrame{
         CameraState{{camera_position_[0], camera_position_[1], camera_position_[2]}, camera_yaw_radians_},
-        2.15f, 0.25f, -0.10f};
+        projection_scale_, near_plane_, far_plane_};
 
 }
 

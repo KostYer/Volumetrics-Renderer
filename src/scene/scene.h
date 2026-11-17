@@ -40,5 +40,9 @@ private:
     bool was_c_key_down_ = false;
     bool is_desaturation_enabled_ = false;
     bool was_desaturation_key_down_ = false;
+    
+    float near_plane_ = 0.1f;
+    float far_plane_ = 100.0f;
+    float projection_scale_ = 2.15f;
 };
 }
