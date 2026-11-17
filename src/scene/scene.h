@@ -44,6 +44,6 @@ private:
     float near_plane_ = 0.1f;
     float far_plane_ = 100.0f;
     //float projection_scale_ = 2.15f;
-    float vertical_fov_degrees_ = 60.0f;
+    float vertical_fov_degrees_ = 50.0f;
 };
 }
