@@ -39,9 +39,7 @@ FrameShaderConstants Renderer::make_frame_shader_constants(const CameraFrame& fr
     return constants;
 }
 
-DrawConstants Renderer::make_draw_constants(
-    const ObjectTransform& object,
-    const float (&color_tint)[4]) const
+DrawConstants Renderer::make_draw_constants(const ObjectTransform& object,  const float (&color_tint)[4]) const
 {
     const Mat4 model = make_model_matrix(object);
 
@@ -62,8 +60,8 @@ void Renderer::write_draw_constants(
     const ObjectTransform& object,
     const float (&color_tint)[4])
 {
-    const DrawConstants constants = make_draw_constants(
-        object, color_tint);
+    const DrawConstants constants = make_draw_constants(object, color_tint);
+       
     std::memcpy(
         current_frame_resources().draw_constants + (static_cast<std::size_t>(draw_index) * draw_constant_stride),
         &constants,
