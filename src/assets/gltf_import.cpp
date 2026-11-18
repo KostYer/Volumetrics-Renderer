@@ -191,6 +191,24 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
         if (!selected && data->scenes_count == 1) selected = &data->scenes[0];
         require(selected != nullptr, "GLB needs a default scene (or exactly one scene).");
         ImportedScene result;
+        result.materials.push_back(Material{"Default"});
+        for (cgltf_size i = 0; i < data->materials_count; ++i)
+        {
+            const auto& source = data->materials[i];
+            Material material;
+            material.name = source.name ? source.name : "Material";
+            if (source.has_pbr_metallic_roughness)
+            {
+                const auto& color = source.pbr_metallic_roughness.base_color_factor;
+                for (int channel = 0; channel < 4; ++channel)
+                {
+                    require(std::isfinite(color[channel]) && color[channel] >= 0 && color[channel] <= 1,
+                        "Material base color must be finite and within [0, 1].");
+                    material.base_color[channel] = color[channel];
+                }
+            }
+            result.materials.push_back(std::move(material));
+        }
         std::fill(std::begin(result.bounds_min), std::end(result.bounds_min),
             (std::numeric_limits<float>::max)());
         std::fill(std::begin(result.bounds_max), std::end(result.bounds_max),
@@ -215,16 +233,8 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
                     mesh.name = node->name ? node->name : "Mesh";
                     const auto& primitive = node->mesh->primitives[i];
                     mesh.geometry = decode_primitive(primitive, transform);
-                    if (primitive.material && primitive.material->has_pbr_metallic_roughness)
-                    {
-                        const auto& color = primitive.material->pbr_metallic_roughness.base_color_factor;
-                        for (int channel = 0; channel < 4; ++channel)
-                        {
-                            require(std::isfinite(color[channel]) && color[channel] >= 0 && color[channel] <= 1,
-                                "Material base color must be finite and within [0, 1].");
-                            mesh.base_color[channel] = color[channel];
-                        }
-                    }
+                    if (primitive.material)
+                        mesh.material_index = static_cast<std::size_t>(primitive.material - data->materials) + 1;
                     for (const Vertex& vertex : mesh.geometry.vertices)
                         for (int axis = 0; axis < 3; ++axis)
                         {

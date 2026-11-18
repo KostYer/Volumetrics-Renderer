@@ -10,7 +10,8 @@ void Renderer::update_draw_constants()
     for (std::size_t index = 0; index < scene_.objects().size(); ++index)
     {
         const SceneObject& object = scene_.objects()[index];
-        write_draw_constants(static_cast<UINT>(index), object.transform, object.color_tint);
+        const Material& material = scene_.materials().at(object.material_index);
+        write_draw_constants(static_cast<UINT>(index), object.transform, material.base_color);
     }
 }
 

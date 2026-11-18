@@ -2,6 +2,7 @@
 
 #include "math/transforms.h"
 #include "scene/input_state.h"
+#include "scene/material.h"
 #include <vector>
 #include <cstddef>
 #include <cstdint>
@@ -13,8 +14,8 @@ struct ImportedScene;
 struct SceneObject
 {
     std::size_t mesh_index = 0;
+    std::size_t material_index = 0;
     ObjectTransform transform{};
-    float color_tint[4] = {1, 1, 1, 1};
 };
 
 class Scene
@@ -23,6 +24,7 @@ public:
     void set_imported_geometry(const ImportedScene& imported, float aspect_ratio);
     void update(const InputState& input);
     const std::vector<SceneObject>& objects() const { return objects_; }
+    const std::vector<Material>& materials() const { return materials_; }
     const CameraFrame& camera_frame() const { return camera_frame_; }
     bool back_face_culling_enabled() const { return is_back_face_culling_enabled_; }
     bool desaturation_enabled() const { return is_desaturation_enabled_; }
@@ -31,6 +33,7 @@ private:
     void update_camera_from_input(const InputState& input);
     CameraFrame camera_frame_{};
     std::vector<SceneObject> objects_;
+    std::vector<Material> materials_;
     float reset_camera_position_[3] = {0.0f, 0.0f, -0.35f};
     float camera_position_[3] = {0.0f, 0.0f, -0.35f};
     float camera_yaw_radians_ = 0.0f;

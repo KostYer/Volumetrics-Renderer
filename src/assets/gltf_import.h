@@ -1,6 +1,8 @@
 #pragma once
 
 #include "assets/mesh_data.h"
+#include "scene/material.h"
+#include <cstddef>
 #include <filesystem>
 #include <string>
 
@@ -10,14 +12,15 @@ struct ImportedMesh
 {
     std::string name;
     MeshData geometry;
-    // Linear glTF base color, kept per primitive for the existing draw tint.
-    float base_color[4] = {1, 1, 1, 1};
+    std::size_t material_index = 0;
 };
 
 struct ImportedScene
 {
     // Static node transforms are baked into these meshes; no runtime hierarchy yet.
     std::vector<ImportedMesh> meshes;
+    // Slot 0 is the white fallback; authored material i occupies slot i + 1.
+    std::vector<Material> materials;
     float bounds_min[3]{};
     float bounds_max[3]{};
 };

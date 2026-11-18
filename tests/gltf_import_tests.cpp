@@ -76,6 +76,19 @@ int main(int argc, char** argv)
         const std::vector<char> original{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
         require(original.size() > 1000, "Missing source scene");
         const auto baseline = vr::load_glb_scene(source);
+        require(baseline.materials.size() == 4 && baseline.materials[0].name == "Default" &&
+            baseline.materials[1].name == "Material" && baseline.materials[2].name == "Material.002" &&
+            baseline.materials[3].name == "Material.003", "Authored material table / fallback changed");
+        constexpr std::size_t expected_materials[]{1, 0, 2, 3};
+        for (std::size_t i = 0; i < baseline.meshes.size(); ++i)
+            require(baseline.meshes[i].material_index == expected_materials[i], "Material assignment changed");
+        for (float channel : baseline.materials[0].base_color)
+            require(near(channel, 1), "Missing material fallback should be white");
+        write_file(scratch, edit_json(original, "\"material\":1", "\"material\":0"));
+        const auto shared = vr::load_glb_scene(scratch);
+        require(shared.meshes[0].material_index == shared.meshes[2].material_index &&
+            shared.materials.size() == baseline.materials.size(),
+            "Shared authored material was duplicated per mesh");
 
         reject(scratch, std::vector<char>(original.begin(), original.begin() + 16), "Invalid GLB size");
         reject(scratch, edit_json(original, "\"NORMAL\":1", "\"_IGNORED\":1"), "POSITION/NORMAL");

@@ -17,11 +17,15 @@ void Scene::set_imported_geometry(const ImportedScene& imported, float aspect_ra
     for (int axis = 0; axis < 3; ++axis)
         if (!std::isfinite(bounds_min[axis]) || !std::isfinite(bounds_max[axis]) || bounds_min[axis] > bounds_max[axis])
             throw std::invalid_argument("Invalid imported scene bounds.");
+    for (const auto& mesh : imported.meshes)
+        if (mesh.material_index >= imported.materials.size())
+            throw std::invalid_argument("Imported mesh has an invalid material index.");
+    materials_ = imported.materials;
     objects_.assign(mesh_count, SceneObject{});
     for (std::size_t index = 0; index < mesh_count; ++index)
     {
         objects_[index].mesh_index = index;
-        std::copy_n(imported.meshes[index].base_color, 4, objects_[index].color_tint);
+        objects_[index].material_index = imported.meshes[index].material_index;
     }
 
     // A useful initial view of this static scene; preserve authored geometry scale.

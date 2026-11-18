@@ -224,8 +224,14 @@ int main(int argc, char** argv)
             {0.80000746f, 0.31661898f, 0.16401286f, 1}};
         for (std::size_t draw = 0; draw < 4; ++draw)
             for (int channel = 0; channel < 4; ++channel)
-                require(near(scene.objects()[draw].color_tint[channel], expected_colors[draw][channel]),
+                require(near(scene.materials().at(scene.objects()[draw].material_index).base_color[channel], expected_colors[draw][channel]),
                     "Authored base color / white fallback did not reach the draw tint");
+        auto invalid_material = imported;
+        invalid_material.meshes[0].material_index = invalid_material.materials.size();
+        bool invalid_material_rejected = false;
+        try { vr::Scene invalid; invalid.set_imported_geometry(invalid_material, 16.0f/9.0f); }
+        catch (const std::invalid_argument&) { invalid_material_rejected = true; }
+        require(invalid_material_rejected, "Out-of-range material assignment was accepted");
         const auto initial_camera = scene.camera_frame().camera;
         scene.update({});
         require(scene.objects()[0].transform.position[0] == 0, "Imported geometry should stay static");
