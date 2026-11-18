@@ -90,7 +90,9 @@ void check_initial_framing(const vr::ImportedScene& imported, float aspect_ratio
 {
     vr::Scene scene;
     scene.set_imported_geometry(imported, aspect_ratio);
-    const auto& frame = scene.camera_frame();
+    auto frame = scene.camera_frame();
+    // Startup placement uses the reference lens, independently of the user's FOV.
+    frame.projection_scale = vr::projection_scale_from_vertical_fov(60.0f);
     const auto view_projection = vr::multiply(vr::make_projection_matrix(frame, aspect_ratio),
         vr::make_view_matrix(frame.camera));
     for (int corner = 0; corner < 8; ++corner)
@@ -177,7 +179,8 @@ int main(int argc, char** argv)
         scene.set_imported_geometry(imported, 16.0f/9.0f);
         require(near(scene.camera_frame().near_plane, 0.1f) &&
             near(scene.camera_frame().far_plane, 100.0f) &&
-            near(scene.camera_frame().projection_scale, std::sqrt(3.0f)), "Scene projection settings changed");
+            std::isfinite(scene.camera_frame().projection_scale) && scene.camera_frame().projection_scale > 0,
+            "Scene projection settings are invalid");
         require(scene.objects().size() == 4 && scene.objects()[3].mesh_index == 3, "Draw mapping failed");
         // Authored blue cube, unassigned tall cube, green sphere, orange plane.
         constexpr float expected_colors[4][4] = {

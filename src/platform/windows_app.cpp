@@ -3,6 +3,8 @@
 
 #include <exception>
 #include <stdexcept>
+#include <algorithm>
+#include <chrono>
 
 using namespace vr;
 
@@ -146,6 +148,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, PSTR command
 
         ShowWindow(window, show_command);
 
+        using FrameClock = std::chrono::steady_clock;
+        auto previous_frame_time = FrameClock::now();
         MSG message{};
         while (message.message != WM_QUIT)
         {
@@ -156,7 +160,15 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, PSTR command
             }
             else
             {
-                renderer.render(poll_input());
+                const auto now = FrameClock::now();
+                const float elapsed_seconds =
+                    std::chrono::duration<float>(now - previous_frame_time).count();
+                previous_frame_time = now;
+
+                InputState input = poll_input();
+                // Discard excess time after a long stall (e.g. a debugger stop).
+                input.delta_seconds = (std::min)(elapsed_seconds, 0.1f);
+                renderer.render(input);
             }
         }
 

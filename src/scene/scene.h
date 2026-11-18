@@ -45,5 +45,6 @@ private:
     float far_plane_ = 100.0f;
     //float projection_scale_ = 2.15f;
     float vertical_fov_degrees_ = 50.0f;
+    float camera_move_speed_ = 12.1f;
 };
 }

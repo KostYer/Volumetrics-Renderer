@@ -63,7 +63,7 @@ void Scene::update(const InputState& input)
 
 void Scene::update_camera_from_input(const InputState& input)
 {
-    constexpr float move_step = 0.035f;
+    const float move_step = camera_move_speed_ * input.delta_seconds;
     constexpr float mouse_yaw_step = 0.005f;
 
     if (input.mouse_down)

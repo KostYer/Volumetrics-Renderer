@@ -2,9 +2,10 @@
 
 namespace vr
 {
-// One snapshot of input; no Windows or GPU dependencies in scene logic.
+// Per-frame controls and elapsed time; no Windows or GPU dependencies in scene logic.
 struct InputState
 {
+    float delta_seconds = 0.0f;
     bool forward = false, backward = false, right = false, left = false;
     bool up = false, down = false, reset_camera = false;
     bool culling_key = false;
