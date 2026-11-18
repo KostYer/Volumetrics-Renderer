@@ -86,6 +86,39 @@ void check_fov()
         "Wider FOV should reduce both screen extents at fixed depth");
 }
 
+void check_camera_timing()
+{
+    const auto travel = [](int frames, float delta_seconds)
+    {
+        vr::Scene scene;
+        scene.update({});
+        const auto initial = scene.camera_frame().camera;
+        vr::InputState input;
+        input.forward = input.right = input.up = true;
+        input.delta_seconds = delta_seconds;
+        for (int frame = 0; frame < frames; ++frame)
+            scene.update(input);
+        std::array<float, 3> displacement{};
+        for (int axis = 0; axis < 3; ++axis)
+            displacement[axis] = scene.camera_frame().camera.position[axis] - initial.position[axis];
+        return displacement;
+    };
+    const auto at30 = travel(30, 1.0f / 30);
+    const auto at60 = travel(60, 1.0f / 60);
+    const auto at120 = travel(120, 1.0f / 120);
+    const auto half_second = travel(30, 1.0f / 60);
+    const auto zero_time = travel(60, 0.0f);
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        require(at60[axis] > 0, "Timed keyboard movement did not move the camera");
+        require(near(at30[axis], at60[axis]) && near(at60[axis], at120[axis]),
+            "Camera travel over one second depends on frame rate");
+        require(near(half_second[axis] * 2, at60[axis]),
+            "Camera travel is not proportional to elapsed time");
+        require(near(zero_time[axis], 0), "Zero elapsed time moved the camera");
+    }
+}
+
 void check_initial_framing(const vr::ImportedScene& imported, float aspect_ratio)
 {
     vr::Scene scene;
@@ -122,6 +155,7 @@ int main(int argc, char** argv)
         check_projection_depth(0.1f, 100.0f);
         check_projection_depth(2.0f, 20.0f);
         check_fov();
+        check_camera_timing();
 
         check_mesh(vr::make_cube_mesh(), 24, 36);
         check_mesh(vr::make_pyramid_mesh(), 16, 18);
@@ -207,7 +241,10 @@ int main(int argc, char** argv)
         require(scene.back_face_culling_enabled() && !scene.desaturation_enabled(), "Second key press failed");
         input = {};
         input.forward = true;
+        input.delta_seconds = 1.0f / 60;
         scene.update(input);
+        require(scene.camera_frame().camera.position[2] > initial_camera.position[2],
+            "Camera did not move before reset check");
         input = {};
         input.reset_camera = true;
         scene.update(input);
@@ -223,6 +260,7 @@ int main(int argc, char** argv)
         require(near(camera_scene.camera_frame().camera.yaw_radians, 0.1f), "Mouse yaw changed");
         input = {};
         input.forward = true;
+        input.delta_seconds = 1.0f / 60;
         camera_scene.update(input);
         require(camera_scene.camera_frame().camera.position[0] > 0 &&
             camera_scene.camera_frame().camera.position[2] > -0.35f,
