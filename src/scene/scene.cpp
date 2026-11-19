@@ -4,6 +4,7 @@
 #include <cmath>
 #include <algorithm>
 #include <stdexcept>
+#include <numbers>
 
 namespace vr
 {
@@ -50,6 +51,7 @@ void Scene::set_imported_geometry(const ImportedScene& imported, float aspect_ra
 void Scene::update(const InputState& input)
 {
     update_camera_from_input(input);
+    update_light_from_input(input);
 
     if (input.desaturation_key && !was_desaturation_key_down_)
     {
@@ -63,6 +65,33 @@ void Scene::update(const InputState& input)
         CameraState{{camera_position_[0], camera_position_[1], camera_position_[2]}, camera_yaw_radians_},
         projection_scale, near_plane_, far_plane_};
 
+}
+
+void Scene::update_light_from_input(const InputState& input)
+{
+    if (input.reset_light)
+    {
+        directional_light_ = DirectionalLight{};
+        return;
+    }
+    const float yaw_input = static_cast<float>(input.light_right) - static_cast<float>(input.light_left);
+    const float elevation_input = static_cast<float>(input.light_up) - static_cast<float>(input.light_down);
+    constexpr float radians_per_degree = std::numbers::pi_v<float> / 180.0f;
+    const float angle_step = 60.0f * radians_per_degree * input.delta_seconds;
+    if (angle_step > 0 && (yaw_input != 0 || elevation_input != 0))
+    {
+        auto& direction = directional_light_.direction_to_light;
+        const float yaw = std::atan2(direction[0], direction[2]) + yaw_input * angle_step;
+        const float horizontal = std::sqrt(direction[0]*direction[0] + direction[2]*direction[2]);
+        const float elevation = std::clamp(std::atan2(direction[1], horizontal) + elevation_input * angle_step,
+            -89.0f * radians_per_degree, 89.0f * radians_per_degree);
+        direction[0] = std::cos(elevation) * std::sin(yaw);
+        direction[1] = std::sin(elevation);
+        direction[2] = std::cos(elevation) * std::cos(yaw);
+    }
+    const float intensity_input = static_cast<float>(input.light_brighter) - static_cast<float>(input.light_dimmer);
+    directional_light_.intensity = std::clamp(directional_light_.intensity + intensity_input * input.delta_seconds,
+        0.0f, 4.0f);
 }
 
 void Scene::update_camera_from_input(const InputState& input)

@@ -20,6 +20,60 @@ bool near(float a, float b)
     return std::abs(a - b) < 0.0001f;
 }
 
+void check_light_controls()
+{
+    const auto run = [](int frames, bool brighter)
+    {
+        vr::Scene scene;
+        vr::InputState input;
+        input.delta_seconds = 1.0f / frames;
+        input.light_right = true;
+        input.light_brighter = brighter;
+        input.light_dimmer = !brighter;
+        for (int i = 0; i < frames; ++i) scene.update(input);
+        return scene.directional_light();
+    };
+    const auto slow = run(30, true);
+    const auto fast = run(120, true);
+    const vr::DirectionalLight initial;
+    float length_squared = 0;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        require(near(slow.direction_to_light[axis], fast.direction_to_light[axis]),
+            "Light rotation depends on frame rate");
+        require(near(slow.color[axis], initial.color[axis]), "Intensity control changed the light color");
+        length_squared += slow.direction_to_light[axis] * slow.direction_to_light[axis];
+    }
+    require(near(length_squared, 1) && !near(slow.direction_to_light[0], initial.direction_to_light[0]),
+        "Light direction did not rotate as a unit vector");
+    require(near(slow.intensity, 2) && near(fast.intensity, 2) && near(run(60, false).intensity, 0),
+        "Light intensity did not track elapsed time");
+    vr::Scene scene;
+    vr::InputState input;
+    input.light_up = input.light_brighter = true;
+    scene.update(input);
+    require(near(scene.directional_light().intensity, initial.intensity) &&
+        near(scene.directional_light().direction_to_light[1], initial.direction_to_light[1]),
+        "Zero elapsed time changed the light");
+    input.delta_seconds = 0.1f;
+    for (int i = 0; i < 100; ++i) scene.update(input);
+    require(near(scene.directional_light().intensity, 4) &&
+        scene.directional_light().direction_to_light[1] > 0.99f, "Light upper limits failed");
+    input = {};
+    input.light_down = input.light_dimmer = true;
+    input.delta_seconds = 0.1f;
+    for (int i = 0; i < 100; ++i) scene.update(input);
+    require(near(scene.directional_light().intensity, 0) &&
+        scene.directional_light().direction_to_light[1] < -0.99f, "Light lower limits failed");
+    input = {};
+    input.reset_light = true;
+    scene.update(input);
+    require(near(scene.directional_light().intensity, initial.intensity), "Light intensity reset failed");
+    for (int axis = 0; axis < 3; ++axis)
+        require(near(scene.directional_light().direction_to_light[axis], initial.direction_to_light[axis]),
+            "Light direction reset failed");
+}
+
 void check_projection_proportions(float width, float height)
 {
     const vr::CameraFrame frame{{{0, 0, 0}, 0}, 1.15f, 0.1f, 100.0f};
@@ -156,6 +210,7 @@ int main(int argc, char** argv)
         check_projection_depth(2.0f, 20.0f);
         check_fov();
         check_camera_timing();
+        check_light_controls();
 
         check_mesh(vr::make_cube_mesh(), 24, 36);
         check_mesh(vr::make_pyramid_mesh(), 16, 18);

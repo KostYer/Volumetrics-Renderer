@@ -24,18 +24,15 @@ FrameShaderConstants Renderer::make_frame_shader_constants(const CameraFrame& fr
 
     FrameShaderConstants constants{};
     std::memcpy(constants.view_projection, view_projection.m, sizeof(constants.view_projection));
-    constants.light_direction[0] = 0.421f;
-    constants.light_direction[1] = 0.737f;
-    constants.light_direction[2] = -0.527f;
+    const DirectionalLight& light = scene_.directional_light();
+    std::memcpy(constants.light_direction, light.direction_to_light, sizeof(light.direction_to_light));
     constants.light_direction[3] = 0.0f;
     constants.ambient_light[0] = 0.18f;
     constants.ambient_light[1] = 0.20f;
     constants.ambient_light[2] = 0.24f;
     constants.ambient_light[3] = 0.0f;
-    constants.direct_light[0] = 0.72f;
-    constants.direct_light[1] = 0.68f;
-    constants.direct_light[2] = 0.58f;
-    constants.direct_light[3] = 0.0f;
+    std::memcpy(constants.direct_light, light.color, sizeof(light.color));
+    constants.direct_light[3] = light.intensity;
     return constants;
 }
 

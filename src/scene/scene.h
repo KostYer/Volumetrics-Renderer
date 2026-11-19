@@ -3,6 +3,7 @@
 #include "math/transforms.h"
 #include "scene/input_state.h"
 #include "scene/material.h"
+#include "scene/light.h"
 #include <vector>
 #include <cstddef>
 #include <cstdint>
@@ -26,11 +27,14 @@ public:
     const std::vector<SceneObject>& objects() const { return objects_; }
     const std::vector<Material>& materials() const { return materials_; }
     const CameraFrame& camera_frame() const { return camera_frame_; }
+    const DirectionalLight& directional_light() const { return directional_light_; }
     bool back_face_culling_enabled() const { return is_back_face_culling_enabled_; }
     bool desaturation_enabled() const { return is_desaturation_enabled_; }
 
 private:
     void update_camera_from_input(const InputState& input);
+    void update_light_from_input(const InputState& input);
+    DirectionalLight directional_light_{};
     CameraFrame camera_frame_{};
     std::vector<SceneObject> objects_;
     std::vector<Material> materials_;

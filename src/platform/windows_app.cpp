@@ -47,6 +47,13 @@ InputState poll_input()
     input.reset_camera = is_key_down('R');
     input.culling_key = is_key_down('C');
     input.desaturation_key = is_key_down('G');
+    input.light_left = is_key_down(VK_LEFT);
+    input.light_right = is_key_down(VK_RIGHT);
+    input.light_up = is_key_down(VK_UP);
+    input.light_down = is_key_down(VK_DOWN);
+    input.light_brighter = is_key_down(VK_PRIOR);
+    input.light_dimmer = is_key_down(VK_NEXT);
+    input.reset_light = is_key_down(VK_HOME);
     input.mouse_down = is_key_down(VK_LBUTTON);
     POINT cursor{};
     input.cursor_valid = GetCursorPos(&cursor) != FALSE;

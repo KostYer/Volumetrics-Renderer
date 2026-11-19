@@ -30,7 +30,7 @@ cbuffer FrameConstants : register(b1)
     float4 view_projection_row3;
     float4 light_direction_world;
     float4 ambient_light;
-    float4 direct_light;
+    float4 direct_light; // RGB = light color; A = relative intensity (3.2 exercise).
 };
 
 PixelInput vertex_main(VertexInput input)
@@ -62,6 +62,6 @@ float4 pixel_main(PixelInput input) : SV_TARGET
     const float3 light_direction = normalize(light_direction_world.xyz);
 
     const float diffuse = saturate(dot(normal, light_direction));
-    const float3 lighting = ambient_light.rgb + (direct_light.rgb * diffuse);
+    const float3 lighting = ambient_light.rgb + (direct_light.rgb * direct_light.a * diffuse);
     return float4(input.color.rgb * color_tint.rgb * lighting, input.color.a * color_tint.a);
 }

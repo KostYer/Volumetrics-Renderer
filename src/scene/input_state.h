@@ -10,6 +10,8 @@ struct InputState
     bool up = false, down = false, reset_camera = false;
     bool culling_key = false;
     bool desaturation_key = false;
+    bool light_left = false, light_right = false, light_up = false, light_down = false;
+    bool light_brighter = false, light_dimmer = false, reset_light = false;
     bool mouse_down = false, cursor_valid = false;
     int mouse_x = 0;
 };

@@ -23,6 +23,10 @@ int main()
         for (int step = 0; step < 32; ++step)
         {
             vr::InputState input;
+            input.delta_seconds = 1.0f / 60;
+            input.light_right = true;
+            input.light_dimmer = step < 16;
+            input.light_brighter = step >= 16;
             input.culling_key = step % 4 == 0;
             input.desaturation_key = step % 8 < 2; // Include held-key frames.
             renderer.render(input);
