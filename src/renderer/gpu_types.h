@@ -37,7 +37,12 @@ struct FrameShaderConstants
     float light_direction[4];
     float ambient_light[4];
     float direct_light[4];
+    float camera_position_world[4];
 };
+
+static_assert(std::is_standard_layout_v<FrameShaderConstants>);
+static_assert(offsetof(FrameShaderConstants, camera_position_world) == 112);
+static_assert(sizeof(FrameShaderConstants) == 128);
 
 struct MeshGeometry
 {
