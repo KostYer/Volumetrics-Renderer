@@ -29,6 +29,7 @@ int main()
             input.light_brighter = step >= 16;
             input.culling_key = step % 4 == 0;
             input.desaturation_key = step % 8 < 2; // Include held-key frames.
+            input.point_light_key = step % 8 < 2;
             renderer.render(input);
         }
         renderer.resize(0, 0);

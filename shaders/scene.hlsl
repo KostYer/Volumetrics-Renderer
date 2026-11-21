@@ -33,6 +33,8 @@ cbuffer FrameConstants : register(b1)
     float4 ambient_light;
     float4 direct_light; // RGB = light color; A = relative intensity.
     float4 camera_position_world;
+    float4 point_position_world;
+    float4 point_light; // RGB = color; A = strength before distance attenuation (0 when disabled).
 };
 
 PixelInput vertex_main(VertexInput input)
@@ -59,6 +61,15 @@ PixelInput vertex_main(VertexInput input)
     return output;
 }
 
+float3 safe_normalize_distance(float3 vector1, float3 vector2) // dividing by zero while normalizing safety
+{
+    float minValue = 1e-8;
+    float3 offset = vector1 - vector2;
+    float distance_squared = dot(offset, offset);
+    float3 result =  offset / sqrt(max(distance_squared, minValue));
+    return result;
+}
+
 float4 pixel_main(PixelInput input) : SV_TARGET
 {
     const float3 normal = normalize(input.normal);
@@ -71,16 +82,40 @@ float4 pixel_main(PixelInput input) : SV_TARGET
     const float3 reflected_light = reflect(-light_direction, normal);
     float specular = pow(saturate(dot(reflected_light, view_direction)), shininess) * specular_str * direct_light.a;
     
+    //specular direct light
     //allow specular only when dot(normal, light_direction) > 0 and dot(normal, direction) > 0
     float light_dot = dot(normal, light_direction) > 0 ? 1 : 0;
     float view_dot = dot(normal, view_direction) > 0 ? 1 : 0;
     specular = specular * light_dot * view_dot;
+    const float3 direct_specular_rgb = specular * direct_light.rgb;
+    //end specular direct light
     
-    const float3 specular_rgb = specular * direct_light.rgb;
+    ///point light specular
+    float3 offset  = point_position_world.xyz - input.world_position;
+    float distance_squared = dot(offset, offset);
+    float attenuation = 1.0 / max(distance_squared, 0.25);
+    
+    float3 point_light_direction = safe_normalize_distance(point_position_world.xyz, input.world_position);
+    const float3 reflected_light_point = reflect(-point_light_direction, normal);
+    float specular_point = pow(saturate(dot(reflected_light_point, view_direction)), shininess);
+      
+    //allow specular only when dot(normal, light_direction) > 0 and dot(normal, direction) > 0
+    float point_light_dot = dot(normal, point_light_direction) > 0 ? 1 : 0;
+    float point_view_dot = dot(normal, view_direction) > 0 ? 1 : 0;
+    specular_point = specular_point * point_light_dot * point_view_dot;
+    const float3 point_specular_rgb = point_light.rgb * point_light.a * attenuation * specular_point * specular_str;
+    //end point light specular
+    
+    //diffuse point light
+    const float diffuse_point_light = saturate(dot(normal, point_light_direction));
+    
+    //end diffuse point light
 
-    const float diffuse = saturate(dot(normal, light_direction));
-    const float3 lighting = ambient_light.rgb + (direct_light.rgb * direct_light.a * diffuse);
-    const float4 result = float4((input.color.rgb * color_tint.rgb * lighting) + specular_rgb, input.color.a * color_tint.a);
+    const float diffuse_direct_light = saturate(dot(normal, light_direction));
+    const float3 lighting_direct = direct_light.rgb * direct_light.a * diffuse_direct_light;
+    const float3 lighting_point = point_light.rgb * point_light.a * diffuse_point_light * attenuation;
+    const float3 lighting_all =  ambient_light.rgb + lighting_direct + lighting_point;
+    const float4 result = float4((input.color.rgb * color_tint.rgb * lighting_all) + direct_specular_rgb + point_specular_rgb, input.color.a * color_tint.a);
     
     return result;
 }

@@ -28,6 +28,7 @@ public:
     const std::vector<Material>& materials() const { return materials_; }
     const CameraFrame& camera_frame() const { return camera_frame_; }
     const DirectionalLight& directional_light() const { return directional_light_; }
+    const PointLight& point_light() const { return point_light_; }
     bool back_face_culling_enabled() const { return is_back_face_culling_enabled_; }
     bool desaturation_enabled() const { return is_desaturation_enabled_; }
 
@@ -35,6 +36,8 @@ private:
     void update_camera_from_input(const InputState& input);
     void update_light_from_input(const InputState& input);
     DirectionalLight directional_light_{};
+    PointLight point_light_{};
+    bool was_point_light_key_down_ = false;
     CameraFrame camera_frame_{};
     std::vector<SceneObject> objects_;
     std::vector<Material> materials_;

@@ -54,6 +54,7 @@ InputState poll_input()
     input.light_brighter = is_key_down(VK_PRIOR);
     input.light_dimmer = is_key_down(VK_NEXT);
     input.reset_light = is_key_down(VK_HOME);
+    input.point_light_key = is_key_down('P');
     input.mouse_down = is_key_down(VK_LBUTTON);
     POINT cursor{};
     input.cursor_valid = GetCursorPos(&cursor) != FALSE;

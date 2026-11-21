@@ -69,6 +69,10 @@ void Scene::update(const InputState& input)
 
 void Scene::update_light_from_input(const InputState& input)
 {
+    if (input.point_light_key && !was_point_light_key_down_)
+        point_light_.enabled = !point_light_.enabled;
+    was_point_light_key_down_ = input.point_light_key;
+
     if (input.reset_light)
     {
         directional_light_ = DirectionalLight{};
