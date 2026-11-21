@@ -304,6 +304,22 @@ int main(int argc, char** argv)
         scene.update(input);
         require(scene.back_face_culling_enabled() && !scene.desaturation_enabled(), "Second key press failed");
         require(scene.point_light().enabled, "Second point light key press failed");
+        require(scene.spot_light().enabled, "Other toggles changed the spot light");
+        input = {};
+        input.spot_light_key = true;
+        scene.update(input);
+        require(!scene.spot_light().enabled && scene.point_light().enabled,
+            "Spot toggle should affect only the spot light");
+        scene.update(input);
+        require(!scene.spot_light().enabled, "Held spot key toggled repeatedly");
+        input = {};
+        input.reset_light = input.reset_camera = true;
+        scene.update(input);
+        require(!scene.spot_light().enabled, "Camera/directional reset changed spot toggle");
+        input = {};
+        input.spot_light_key = true;
+        scene.update(input);
+        require(scene.spot_light().enabled, "Second spot key press failed");
         input = {};
         input.forward = true;
         input.delta_seconds = 1.0f / 60;

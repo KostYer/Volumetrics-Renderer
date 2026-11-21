@@ -1,6 +1,8 @@
 #include "renderer/renderer.h"
 
 #include <cstring>
+#include <cmath>
+#include <numbers>
 
 namespace vr
 {
@@ -40,6 +42,15 @@ FrameShaderConstants Renderer::make_frame_shader_constants(const CameraFrame& fr
     constants.point_position_world[3] = 1.0f;
     std::memcpy(constants.point_light, point.color, sizeof(point.color));
     constants.point_light[3] = point.enabled ? point.intensity : 0.0f;
+    const SpotLight& spot = scene_.spot_light();
+    std::memcpy(constants.spot_position_world, spot.position_world, sizeof(spot.position_world));
+    constants.spot_position_world[3] = 1.0f;
+    std::memcpy(constants.spot_direction_world, spot.direction_world, sizeof(spot.direction_world));
+    std::memcpy(constants.spot_light, spot.color, sizeof(spot.color));
+    constants.spot_light[3] = spot.enabled ? spot.intensity : 0.0f;
+    constexpr float radians_per_degree = std::numbers::pi_v<float> / 180.0f;
+    constants.spot_cone[0] = std::cos(spot.inner_angle_degrees * radians_per_degree);
+    constants.spot_cone[1] = std::cos(spot.outer_angle_degrees * radians_per_degree);
     return constants;
 }
 

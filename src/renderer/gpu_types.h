@@ -40,13 +40,21 @@ struct FrameShaderConstants
     float camera_position_world[4];
     float point_position_world[4];
     float point_light[4];
+    float spot_position_world[4];
+    float spot_direction_world[4];
+    float spot_light[4];
+    float spot_cone[4];
 };
 
 static_assert(std::is_standard_layout_v<FrameShaderConstants>);
 static_assert(offsetof(FrameShaderConstants, camera_position_world) == 112);
 static_assert(offsetof(FrameShaderConstants, point_position_world) == 128);
 static_assert(offsetof(FrameShaderConstants, point_light) == 144);
-static_assert(sizeof(FrameShaderConstants) == 160);
+static_assert(offsetof(FrameShaderConstants, spot_position_world) == 160);
+static_assert(offsetof(FrameShaderConstants, spot_direction_world) == 176);
+static_assert(offsetof(FrameShaderConstants, spot_light) == 192);
+static_assert(offsetof(FrameShaderConstants, spot_cone) == 208);
+static_assert(sizeof(FrameShaderConstants) == 224);
 
 struct MeshGeometry
 {

@@ -35,6 +35,10 @@ cbuffer FrameConstants : register(b1)
     float4 camera_position_world;
     float4 point_position_world;
     float4 point_light; // RGB = color; A = strength before distance attenuation (0 when disabled).
+    float4 spot_position_world;
+    float4 spot_direction_world; // XYZ = source-to-scene beam axis, not surface-to-light.
+    float4 spot_light; // RGB = color; A = strength before attenuation (0 when disabled).
+    float4 spot_cone; // X = cos(inner half-angle), Y = cos(outer half-angle); ZW unused.
 };
 
 PixelInput vertex_main(VertexInput input)
@@ -90,6 +94,7 @@ float4 pixel_main(PixelInput input) : SV_TARGET
     const float3 direct_specular_rgb = specular * direct_light.rgb;
     //end specular direct light
     
+    //POINT
     ///point light specular
     float3 offset  = point_position_world.xyz - input.world_position;
     float distance_squared = dot(offset, offset);
@@ -110,12 +115,44 @@ float4 pixel_main(PixelInput input) : SV_TARGET
     const float diffuse_point_light = saturate(dot(normal, point_light_direction));
     
     //end diffuse point light
+    //END POINT
+    
+    
+    //SPOT CONE
+    float3 offset_cone = spot_position_world.xyz - input.world_position;
+    float distance_squared_cone = dot(offset_cone, offset_cone);
+    float distance_attenuation_cone = 1.0 / max(distance_squared_cone, 0.25);
+    
+    
+    float3 surface_to_cone_dir = safe_normalize_distance(spot_position_world.xyz, input.world_position);
+    const float3 reflected_light_cone= reflect(-surface_to_cone_dir, normal);
+    float specular_cone = pow(saturate(dot(reflected_light_cone, view_direction)), shininess);
+
+    float3 beam_direction = normalize(spot_direction_world.xyz);
+    float cone_cos = dot(beam_direction, -surface_to_cone_dir);
+    float outer_cos = spot_cone.y; // cos(35°) ≈ 0.819
+    float inner_cos = spot_cone.x; // cos(20°) ≈ 0.940
+
+    float t = saturate((cone_cos - outer_cos) / (inner_cos - outer_cos));
+    float cone_weight = t * t * (3.0 - 2.0 * t);
+    float cone_attenuation = distance_attenuation_cone * cone_weight;
+
+    //allow specular only when dot(normal, light_direction) > 0 and dot(normal, direction) > 0
+    float cone_light_dot = dot(normal, surface_to_cone_dir) > 0 ? 1 : 0;
+    float cone_view_dot = dot(normal, view_direction) > 0 ? 1 : 0;
+    specular_cone = specular_cone * cone_light_dot * cone_view_dot;
+    const float3 cone_specular_rgb = spot_light.rgb * spot_light.a * cone_attenuation * specular_cone * specular_str;
+
+    const float diffuse_cone_light = saturate(dot(normal, surface_to_cone_dir));
+    //END SPOT CONE
 
     const float diffuse_direct_light = saturate(dot(normal, light_direction));
     const float3 lighting_direct = direct_light.rgb * direct_light.a * diffuse_direct_light;
     const float3 lighting_point = point_light.rgb * point_light.a * diffuse_point_light * attenuation;
-    const float3 lighting_all =  ambient_light.rgb + lighting_direct + lighting_point;
-    const float4 result = float4((input.color.rgb * color_tint.rgb * lighting_all) + direct_specular_rgb + point_specular_rgb, input.color.a * color_tint.a);
+    const float3 lighting_cone = spot_light.rgb * spot_light.a * diffuse_cone_light * cone_attenuation;
+    const float3 lighting_all =  ambient_light.rgb + lighting_direct + lighting_point + lighting_cone;
+    const float3 specular_rgb = direct_specular_rgb + point_specular_rgb + cone_specular_rgb;
+    const float4 result = float4((input.color.rgb * color_tint.rgb * lighting_all) + specular_rgb, input.color.a * color_tint.a);
     
     return result;
 }

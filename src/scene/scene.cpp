@@ -73,6 +73,10 @@ void Scene::update_light_from_input(const InputState& input)
         point_light_.enabled = !point_light_.enabled;
     was_point_light_key_down_ = input.point_light_key;
 
+    if (input.spot_light_key && !was_spot_light_key_down_)
+        spot_light_.enabled = !spot_light_.enabled;
+    was_spot_light_key_down_ = input.spot_light_key;
+
     if (input.reset_light)
     {
         directional_light_ = DirectionalLight{};

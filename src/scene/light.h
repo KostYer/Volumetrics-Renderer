@@ -18,4 +18,17 @@ struct PointLight
     float intensity = 8.0f;
     bool enabled = true;
 };
+
+struct SpotLight
+{
+    float position_world[3] = {2.0f, 5.0f, -2.0f};
+    // World-space beam axis: points FROM the source into the scene.
+    float direction_world[3] = {0.0f, -1.0f, 0.0f};
+    float color[3] = {1.0f, 0.95f, 0.8f};
+    float intensity = 12.0f;
+    // Half-angles measured from the beam axis; require 0 <= inner < outer < 90.
+    float inner_angle_degrees = 20.0f;
+    float outer_angle_degrees = 35.0f;
+    bool enabled = true;
+};
 }

@@ -29,6 +29,7 @@ public:
     const CameraFrame& camera_frame() const { return camera_frame_; }
     const DirectionalLight& directional_light() const { return directional_light_; }
     const PointLight& point_light() const { return point_light_; }
+    const SpotLight& spot_light() const { return spot_light_; }
     bool back_face_culling_enabled() const { return is_back_face_culling_enabled_; }
     bool desaturation_enabled() const { return is_desaturation_enabled_; }
 
@@ -38,6 +39,8 @@ private:
     DirectionalLight directional_light_{};
     PointLight point_light_{};
     bool was_point_light_key_down_ = false;
+    SpotLight spot_light_{};
+    bool was_spot_light_key_down_ = false;
     CameraFrame camera_frame_{};
     std::vector<SceneObject> objects_;
     std::vector<Material> materials_;
