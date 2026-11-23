@@ -20,6 +20,8 @@ void Renderer::create_scene_mesh_resources()
     executable.resize(length);
     const auto path = std::filesystem::path(executable).parent_path() / "assets/scenes/ObjectsSet1.glb";
     const ImportedScene imported = load_glb_scene(path);
+    std::memcpy(scene_bounds_min_, imported.bounds_min, sizeof(scene_bounds_min_));
+    std::memcpy(scene_bounds_max_, imported.bounds_max, sizeof(scene_bounds_max_));
     if (imported.meshes.size() > (std::numeric_limits<UINT>::max)())
         throw std::length_error("Too many imported draw items.");
     scene_meshes_.reserve(imported.meshes.size());
@@ -44,6 +46,7 @@ void Renderer::create_scene_texture_resources()
 {
     create_srv_heap();
     add_desaturate_texture();
+    create_shadow_resources();
 }
 
 void Renderer::create_scene_constant_buffers()
@@ -218,7 +221,7 @@ void Renderer::add_desaturate_texture()
 void Renderer::create_srv_heap()
 {
     D3D12_DESCRIPTOR_HEAP_DESC srv_heap_desc{};
-    srv_heap_desc.NumDescriptors = 1;
+    srv_heap_desc.NumDescriptors = 2;
     srv_heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     srv_heap_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 
@@ -231,7 +234,8 @@ void Renderer::create_frame_constant_buffers()
 {
     for (FrameResources& frame : frame_resources_)
     {
-        create_mapped_constant_buffer(frame_constant_stride, frame.frame_constant_buffer, frame.frame_constants);
+        // Separate camera/light slots: the GPU consumes both after CPU recording finishes.
+        create_mapped_constant_buffer(2 * frame_constant_stride, frame.frame_constant_buffer, frame.frame_constants);
     }
 }
 

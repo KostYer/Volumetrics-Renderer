@@ -2,9 +2,49 @@
 
 #include <cmath>
 #include <numbers>
+#include <algorithm>
+#include <DirectXMath.h>
 
 namespace vr
 {
+Mat4 make_directional_shadow_matrix(const float (&bounds_min)[3],
+    const float (&bounds_max)[3], const float (&direction_to_light)[3])
+{
+    using namespace DirectX;
+    const XMVECTOR minimum = XMVectorSet(bounds_min[0], bounds_min[1], bounds_min[2], 0);
+    const XMVECTOR maximum = XMVectorSet(bounds_max[0], bounds_max[1], bounds_max[2], 0);
+    const XMVECTOR center = (minimum + maximum) * 0.5f;
+    // A padded bounding sphere fits at every light rotation, including vertical views.
+    const float radius = std::max(XMVectorGetX(XMVector3Length(maximum - minimum)) * 0.55f, 0.1f);
+    const XMVECTOR toward_light = XMVector3Normalize(
+        XMVectorSet(direction_to_light[0], direction_to_light[1], direction_to_light[2], 0));
+    const XMVECTOR eye = center + toward_light * (2.0f * radius);
+    const XMVECTOR up = std::abs(XMVectorGetY(toward_light)) > 0.99f
+        ? XMVectorSet(0, 0, 1, 0) : XMVectorSet(0, 1, 0, 0);
+    const XMMATRIX view = XMMatrixLookAtLH(eye, center, up);
+    // DirectXMath uses row vectors; our shader multiplies column vectors by stored rows.
+    XMFLOAT4X4 rows;
+    XMStoreFloat4x4(&rows, XMMatrixTranspose(view));
+    Mat4 light_view{};
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c) light_view.m[r][c] = rows.m[r][c];
+    
+    const float near_plane = radius;
+    const float far_plane = 3.0f * radius;
+
+    const float inverse_radius = 1.0f / radius;
+    const float depth_range = far_plane - near_plane;
+
+    Mat4 projection{{
+        {inverse_radius, 0.0f, 0.0f, 0.0f},
+        {0.0f, inverse_radius, 0.0f, 0.0f},
+        {0.0f, 0.0f, 1.0f / depth_range, -near_plane / depth_range},
+        {0.0f, 0.0f, 0.0f, 1.0f},
+    }};
+    
+    return multiply(projection, light_view);
+}
+
 Mat4 multiply(Mat4 a, Mat4 b)
 {
     Mat4 result{};

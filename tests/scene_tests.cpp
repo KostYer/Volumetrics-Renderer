@@ -74,6 +74,35 @@ void check_light_controls()
             "Light direction reset failed");
 }
 
+void check_shadow_projection()
+{
+    const float minimum[3] = {-5, -2, -3};
+    const float maximum[3] = {7, 4, 8};
+    const float directions[][3] = {{0.421f, 0.737f, -0.527f}, {0, 1, 0}, {0, -1, 0}, {1, 0, 0}};
+    for (const auto& direction : directions)
+    {
+        const auto matrix = vr::make_directional_shadow_matrix(minimum, maximum, direction);
+        for (int corner = 0; corner < 8; ++corner)
+        {
+            float clip[4]{};
+            for (int row = 0; row < 4; ++row)
+            {
+                clip[row] = matrix.m[row][3];
+                for (int axis = 0; axis < 3; ++axis)
+                    clip[row] += matrix.m[row][axis] * ((corner & (1 << axis)) ? maximum[axis] : minimum[axis]);
+                require(std::isfinite(clip[row]), "Vertical light produced a nonfinite shadow projection");
+            }
+            require(std::abs(clip[0]) < clip[3] && std::abs(clip[1]) < clip[3] &&
+                clip[2] > 0 && clip[2] < clip[3] && near(clip[3], 1),
+                "Shadow projection clipped static bounds or used perspective W");
+        }
+        float depth_toward_light = 0;
+        for (int axis = 0; axis < 3; ++axis)
+            depth_toward_light += matrix.m[2][axis] * direction[axis];
+        require(depth_toward_light < 0, "Moving toward the light must reduce shadow depth");
+    }
+}
+
 void check_projection_proportions(float width, float height)
 {
     const vr::CameraFrame frame{{{0, 0, 0}, 0}, 1.15f, 0.1f, 100.0f};
@@ -211,6 +240,7 @@ int main(int argc, char** argv)
         check_fov();
         check_camera_timing();
         check_light_controls();
+        check_shadow_projection();
 
         check_mesh(vr::make_cube_mesh(), 24, 36);
         check_mesh(vr::make_pyramid_mesh(), 16, 18);

@@ -172,6 +172,9 @@ void Renderer::render(const InputState& input)
     wait_for_current_frame_resources();
 
     scene_.update(input);
+    if (input.shadow_preview_key && !was_shadow_preview_key_down_)
+        shadow_preview_enabled_ = !shadow_preview_enabled_;
+    was_shadow_preview_key_down_ = input.shadow_preview_key;
     const bool desaturate = scene_.desaturation_enabled();
 
     throw_if_failed(
@@ -181,6 +184,9 @@ void Renderer::render(const InputState& input)
     throw_if_failed(
         command_list_->Reset(current_frame_resources().command_allocator.Get(), nullptr),
         "Failed to reset command list.");
+
+    update_draw_constants();
+    render_shadow_depth();
 
     D3D12_RESOURCE_BARRIER to_render_target = transition_barrier(
         render_targets_[frame_index_].Get(),
@@ -209,15 +215,13 @@ void Renderer::render(const InputState& input)
     command_list_->ClearRenderTargetView(scene_render_target_view, clear_color, 0, nullptr);
     command_list_->ClearDepthStencilView(depth_stencil_view, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
 
-    update_draw_constants();
     command_list_->SetGraphicsRootSignature(root_signature_.Get());
     command_list_->SetPipelineState(current_pipeline_state());
     command_list_->RSSetViewports(1, &viewport_);
     command_list_->RSSetScissorRects(1, &scissor_rect_);
     command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    command_list_->SetGraphicsRootConstantBufferView(
-        1,
-        current_frame_resources().frame_constant_buffer->GetGPUVirtualAddress());
+    command_list_->SetGraphicsRootConstantBufferView(1,current_frame_resources().frame_constant_buffer->GetGPUVirtualAddress());
+        
     const D3D12_GPU_VIRTUAL_ADDRESS draw_constant_base =
         current_frame_resources().draw_constant_buffer->GetGPUVirtualAddress();
     for (const DrawItem& draw_item : draw_items_)
@@ -254,6 +258,8 @@ void Renderer::render(const InputState& input)
         command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         command_list_->DrawInstanced(3, 1, 0, 0);
     }
+
+    if (shadow_preview_enabled_) draw_shadow_preview(render_target_view);
 
      D3D12_RESOURCE_BARRIER to_present = transition_barrier(
        render_targets_[frame_index_].Get(),

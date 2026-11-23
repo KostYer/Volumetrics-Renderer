@@ -59,6 +59,9 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 
 file(READ "${fullscreen_shader}" FULLSCREEN_SHADER_SOURCE)
 file(READ "${desaturate_shader}" DESATURATE_SHADER_SOURCE)
+set(shadow_preview_shader "${CMAKE_CURRENT_SOURCE_DIR}/shaders/shadowDepthPreviewPS.hlsl")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${shadow_preview_shader}")
+file(READ "${shadow_preview_shader}" SHADOW_PREVIEW_SHADER_SOURCE)
 # / desaturate
 
 configure_file(cmake/scene_shader_source.h.in generated/scene_shader_source.h @ONLY)
@@ -69,6 +72,7 @@ add_library(renderer_dx12 STATIC
     src/renderer/renderer_constants.cpp
     src/renderer/renderer_pipeline.cpp
     src/renderer/renderer_resources.cpp)
+target_sources(renderer_dx12 PRIVATE src/renderer/renderer_shadow.cpp)
 target_include_directories(renderer_dx12 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(renderer_dx12 PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(renderer_dx12 PUBLIC scene_core d3d12 d3dcompiler dxgi)

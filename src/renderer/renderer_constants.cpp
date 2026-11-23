@@ -68,6 +68,12 @@ void Renderer::write_frame_constants(const CameraFrame& frame)
 {
     const FrameShaderConstants constants = make_frame_shader_constants(frame);
     std::memcpy(current_frame_resources().frame_constants, &constants, sizeof(constants));
+    FrameShaderConstants light_constants = constants;
+    const Mat4 light_matrix = make_directional_shadow_matrix(scene_bounds_min_, scene_bounds_max_, scene_.directional_light().direction_to_light);
+       
+    std::memcpy(light_constants.view_projection, light_matrix.m, sizeof(light_constants.view_projection));
+    std::memcpy(current_frame_resources().frame_constants + frame_constant_stride,
+        &light_constants, sizeof(light_constants));
 }
 
 void Renderer::write_draw_constants(

@@ -14,6 +14,7 @@ struct InputState
     bool light_brighter = false, light_dimmer = false, reset_light = false;
     bool point_light_key = false;
     bool spot_light_key = false;
+    bool shadow_preview_key = false;
     bool mouse_down = false, cursor_valid = false;
     int mouse_x = 0;
 };

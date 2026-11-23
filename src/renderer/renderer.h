@@ -24,8 +24,22 @@ public:
     void resize(UINT width, UINT height);
     // Returns false when the debug layer is unavailable; throws on recorded errors.
     bool validate_debug_layer();
+    // Diagnostic readback; waits for the GPU. Not used by the interactive render loop.
+    std::vector<float> read_shadow_depth();
 
 private:
+    void create_shadow_resources();
+    void render_shadow_depth();
+    void draw_shadow_preview(D3D12_CPU_DESCRIPTOR_HANDLE target);
+    static constexpr UINT shadow_map_size = 1024;
+    ComPtr<ID3D12Resource> shadow_depth_;
+    ComPtr<ID3D12DescriptorHeap> shadow_dsv_heap_;
+    ComPtr<ID3D12PipelineState> shadow_pipeline_state_;
+    ComPtr<ID3D12PipelineState> shadow_preview_pipeline_state_;
+    float scene_bounds_min_[3]{};
+    float scene_bounds_max_[3]{};
+    bool shadow_preview_enabled_ = false;
+    bool was_shadow_preview_key_down_ = false;
     void read_initial_window_size(HWND window);
     ComPtr<IDXGIFactory4> create_dxgi_factory_with_optional_debug_layer();
     void create_d3d12_device();

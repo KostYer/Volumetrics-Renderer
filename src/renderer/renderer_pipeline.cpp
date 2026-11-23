@@ -112,7 +112,7 @@ void Renderer::create_lit_mesh_pipeline()
     const ComPtr<ID3DBlob> desaturate_pixel_shader = compile_shader(
         desaturate_shader_source, "desaturate_pixel", "ps_5_0");
 
-    // Texture binding and clamp sampler are used only by fullscreen desaturation.
+    // Fullscreen passes bind either scene color or shadow depth at t0.
     D3D12_DESCRIPTOR_RANGE srv_range{};
     srv_range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     srv_range.NumDescriptors = 1;
@@ -213,6 +213,16 @@ void Renderer::create_lit_mesh_pipeline()
         device_->CreateGraphicsPipelineState(&pipeline_desc, IID_PPV_ARGS(&no_cull_pipeline_state_)),
         "Failed to create no-cull graphics pipeline state.");
 
+    // The same vertex transform writes light-space depth with no pixel shader/color target.
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC shadow_desc = pipeline_desc;
+    shadow_desc.PS = {};
+    shadow_desc.NumRenderTargets = 0;
+    shadow_desc.RTVFormats[0] = DXGI_FORMAT_UNKNOWN;
+    // Include both sides of the authored plane, independently of the camera culling toggle.
+    shadow_desc.RasterizerState = rasterizer_state(D3D12_CULL_MODE_NONE);
+    throw_if_failed(device_->CreateGraphicsPipelineState(&shadow_desc, IID_PPV_ARGS(&shadow_pipeline_state_)),
+        "Failed to create shadow depth pipeline.");
+
     // Reuse the root signature, color output format, and blend/sample settings.
     D3D12_GRAPHICS_PIPELINE_STATE_DESC fullscreen_desc = pipeline_desc;
     fullscreen_desc.VS = D3D12_SHADER_BYTECODE{
@@ -232,6 +242,11 @@ void Renderer::create_lit_mesh_pipeline()
     throw_if_failed(
         device_->CreateGraphicsPipelineState(&fullscreen_desc, IID_PPV_ARGS(&fullscreen_pipeline_state_)),
         "Failed to create fullscreen graphics pipeline state.");
+    const ComPtr<ID3DBlob> preview_shader = compile_shader(
+        shadow_preview_shader_source, "shadow_depth_preview", "ps_5_0");
+    fullscreen_desc.PS = {preview_shader->GetBufferPointer(), preview_shader->GetBufferSize()};
+    throw_if_failed(device_->CreateGraphicsPipelineState(&fullscreen_desc, IID_PPV_ARGS(&shadow_preview_pipeline_state_)),
+        "Failed to create shadow depth preview pipeline.");
 }
 
 ID3D12PipelineState* Renderer::current_pipeline_state() const
