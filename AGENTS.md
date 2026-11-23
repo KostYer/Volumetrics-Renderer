@@ -2,6 +2,8 @@
 
 Read `README.md` before planning, implementing, or teaching a project step. Its Learning contract, Roadmap, and Current handoff are the authoritative project instructions. Do not reintroduce the previous C++ course or its archived progress.
 
+For project teaching, continuation, review, planning, delegated plumbing, or instruction maintenance, read and apply [the repository learning skill](.agents/skills/volumetrics-renderer-learning/SKILL.md). It provides the workflow and drift checks; README remains authoritative for the contract and all live progress. A status or utility request does not authorize starting the next lesson.
+
 - Build toward a usable non-PBR forward scene renderer first, then editable volumetric fog and lighting. Follow the milestone order in the README; do not invent unrelated chapters or expand into PBR without the user's direction.
 - The rendering minicourse is already complete. Follow the revised README learning focus: shaders, rendering, lighting, then volumetrics. Import and material plumbing are delegated implementation. Do not add more procedural demo objects as lessons. Blender owns scene composition; add runtime scene structures only as import/rendering needs them. Defer additional scenes and scene switching until requested or reached in the plan.
 - Implement one focused, numbered block at a time. Explain the problem, visible result, essential code/data flow, and small code snippets. Do not implement a whole milestone at once.
