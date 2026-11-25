@@ -105,9 +105,7 @@ float directional_shadow_visibility(float3 world_position)
     const float stored_depth = directional_shadow_map.SampleLevel(shadow_point_sampler, shadow_uv, 0);
     const float shadow_bias = 0.005;
     const float result = stored_depth < (receiver_depth - shadow_bias) ? 0.0 : 1.0;
-      
-    // 3.6c learner: compare receiver_depth with stored_depth here.
-    // The neutral return preserves current lighting until the exercise is implemented.
+    
     return result;
 }
 
