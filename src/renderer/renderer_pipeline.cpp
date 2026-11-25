@@ -220,6 +220,8 @@ void Renderer::create_lit_mesh_pipeline()
     shadow_desc.RTVFormats[0] = DXGI_FORMAT_UNKNOWN;
     // Include both sides of the authored plane, independently of the camera culling toggle.
     shadow_desc.RasterizerState = rasterizer_state(D3D12_CULL_MODE_NONE);
+    shadow_desc.RasterizerState.SlopeScaledDepthBias = 1.0f;
+    shadow_desc.RasterizerState.DepthBiasClamp = 0.05f;
     throw_if_failed(device_->CreateGraphicsPipelineState(&shadow_desc, IID_PPV_ARGS(&shadow_pipeline_state_)),
         "Failed to create shadow depth pipeline.");
 

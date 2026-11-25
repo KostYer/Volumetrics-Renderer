@@ -103,7 +103,7 @@ float directional_shadow_visibility(float3 world_position)
         return 1.0;
 
     const float stored_depth = directional_shadow_map.SampleLevel(shadow_point_sampler, shadow_uv, 0);
-    const float shadow_bias = 0.005;
+    const float shadow_bias = 0.0025;
     const float result = stored_depth < (receiver_depth - shadow_bias) ? 0.0 : 1.0;
     
     return result;
@@ -115,7 +115,7 @@ float4 pixel_main(PixelInput input) : SV_TARGET
     const float3 light_direction = normalize(light_direction_world.xyz);
     
     //directional light shadows
-    const float lightVisibilityMul = directional_shadow_visibility(input.world_position);
+     const float lightVisibilityMul = directional_shadow_visibility(input.world_position);
     //end directional light shadows
     
     const float shininess = 32;
