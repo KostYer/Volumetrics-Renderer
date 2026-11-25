@@ -47,7 +47,9 @@ private:
     float reset_camera_position_[3] = {0.0f, 0.0f, -0.35f};
     float camera_position_[3] = {0.0f, 0.0f, -0.35f};
     float camera_yaw_radians_ = 0.0f;
+    float camera_pitch_radians_ = 0.0f;
     int previous_mouse_x_ = 0;
+    int previous_mouse_y_ = 0;
     bool is_camera_drag_active_ = false;
     bool is_back_face_culling_enabled_ = true;
     bool was_c_key_down_ = false;

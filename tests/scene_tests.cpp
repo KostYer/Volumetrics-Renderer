@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <iostream>
+#include <numbers>
 #include <stdexcept>
 
 namespace
@@ -365,10 +366,29 @@ int main(int argc, char** argv)
         input = {};
         input.mouse_down = input.cursor_valid = true;
         input.mouse_x = 100;
+        input.mouse_y = 100;
         camera_scene.update(input);
+        require(near(camera_scene.camera_frame().camera.pitch_radians, 0), "Starting a drag tilted the camera");
         input.mouse_x = 120;
+        input.mouse_y = 80;
         camera_scene.update(input);
         require(near(camera_scene.camera_frame().camera.yaw_radians, 0.1f), "Mouse yaw changed");
+        require(near(camera_scene.camera_frame().camera.pitch_radians, 0.1f), "Upward drag did not look up");
+        constexpr float pitch_limit = 89.0f * std::numbers::pi_v<float> / 180.0f;
+        input.mouse_y = -10000;
+        camera_scene.update(input);
+        require(near(camera_scene.camera_frame().camera.pitch_radians, pitch_limit), "Upward pitch limit failed");
+        input.mouse_y += 10;
+        camera_scene.update(input);
+        require(near(camera_scene.camera_frame().camera.pitch_radians, pitch_limit - 0.05f),
+            "Pitch did not immediately move away from the upper limit");
+        input.mouse_y = 10000;
+        camera_scene.update(input);
+        require(near(camera_scene.camera_frame().camera.pitch_radians, -pitch_limit), "Downward pitch limit failed");
+        camera_scene.update({});
+        input.mouse_y = 500;
+        camera_scene.update(input);
+        require(near(camera_scene.camera_frame().camera.pitch_radians, -pitch_limit), "Restarting a drag jumped pitch");
         input = {};
         input.forward = true;
         input.delta_seconds = 1.0f / 60;
@@ -380,7 +400,21 @@ int main(int argc, char** argv)
         input.reset_camera = true;
         camera_scene.update(input);
         require(near(camera_scene.camera_frame().camera.position[2], -0.35f) &&
-            near(camera_scene.camera_frame().camera.yaw_radians, 0), "Camera reset changed");
+            near(camera_scene.camera_frame().camera.yaw_radians, 0) &&
+            near(camera_scene.camera_frame().camera.pitch_radians, 0), "Camera reset changed");
+
+        // Facing +X and 30 degrees upward: this world point lies two units straight ahead.
+        const auto tilted_view = vr::make_view_matrix({{2, 3, 4},
+            std::numbers::pi_v<float> / 2.0f, std::numbers::pi_v<float> / 6.0f});
+        const float ahead[4] = {2.0f + std::sqrt(3.0f), 4, 4, 1};
+        for (int row = 0; row < 4; ++row)
+        {
+            float coordinate = 0;
+            for (int column = 0; column < 4; ++column)
+                coordinate += tilted_view.m[row][column] * ahead[column];
+            const float expected = row == 2 ? 2.0f : (row == 3 ? 1.0f : 0.0f);
+            require(near(coordinate, expected), "Combined pitch/yaw view does not center a point ahead");
+        }
         std::cout << "Scene, geometry, input and transform checks passed.\n";
         return 0;
     }

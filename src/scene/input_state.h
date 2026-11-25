@@ -16,6 +16,6 @@ struct InputState
     bool spot_light_key = false;
     bool shadow_preview_key = false;
     bool mouse_down = false, cursor_valid = false;
-    int mouse_x = 0;
+    int mouse_x = 0, mouse_y = 0;
 };
 }

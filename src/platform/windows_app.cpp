@@ -61,6 +61,7 @@ InputState poll_input()
     POINT cursor{};
     input.cursor_valid = GetCursorPos(&cursor) != FALSE;
     input.mouse_x = cursor.x;
+    input.mouse_y = cursor.y;
     return input;
 }
 

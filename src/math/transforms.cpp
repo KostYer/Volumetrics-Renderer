@@ -100,16 +100,19 @@ Mat4 make_projection_matrix(const CameraFrame& frame, float aspect_ratio)
 
 Mat4 make_view_matrix(const CameraState& camera)
 {
-    const float s = std::sin(-camera.yaw_radians);
-    const float c = std::cos(-camera.yaw_radians);
+    const float sy = std::sin(camera.yaw_radians);
+    const float cy = std::cos(camera.yaw_radians);
+    const float sp = std::sin(camera.pitch_radians);
+    const float cp = std::cos(camera.pitch_radians);
     const float tx = -camera.position[0];
     const float ty = -camera.position[1];
     const float tz = -camera.position[2];
 
     return Mat4{{
-        {c, 0.0f, s, (c * tx) + (s * tz)},
-        {0.0f, 1.0f, 0.0f, ty},
-        {-s, 0.0f, c, (-s * tx) + (c * tz)},
+        // Camera right, up, and forward axes; inverse camera rotation/translation.
+        {cy, 0.0f, -sy, (cy * tx) - (sy * tz)},
+        {-sy * sp, cp, -cy * sp, (-sy * sp * tx) + (cp * ty) - (cy * sp * tz)},
+        {sy * cp, sp, cy * cp, (sy * cp * tx) + (sp * ty) + (cy * cp * tz)},
         {0.0f, 0.0f, 0.0f, 1.0f},
     }};
 }

@@ -12,6 +12,7 @@ struct CameraState
 {
     float position[3];
     float yaw_radians;
+    float pitch_radians = 0.0f; // Positive looks upward.
 };
 
 struct CameraFrame

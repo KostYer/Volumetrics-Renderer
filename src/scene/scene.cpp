@@ -62,7 +62,8 @@ void Scene::update(const InputState& input)
     const float projection_scale = projection_scale_from_vertical_fov(vertical_fov_degrees_);
 
     camera_frame_ = CameraFrame{
-        CameraState{{camera_position_[0], camera_position_[1], camera_position_[2]}, camera_yaw_radians_},
+        CameraState{{camera_position_[0], camera_position_[1], camera_position_[2]},
+            camera_yaw_radians_, camera_pitch_radians_},
         projection_scale, near_plane_, far_plane_};
 
 }
@@ -105,7 +106,8 @@ void Scene::update_light_from_input(const InputState& input)
 void Scene::update_camera_from_input(const InputState& input)
 {
     const float move_step = camera_move_speed_ * input.delta_seconds;
-    constexpr float mouse_yaw_step = 0.005f;
+    constexpr float mouse_rotation_step = 0.005f;
+    constexpr float pitch_limit = 89.0f * std::numbers::pi_v<float> / 180.0f;
 
     if (input.mouse_down)
     {
@@ -114,10 +116,16 @@ void Scene::update_camera_from_input(const InputState& input)
             if (is_camera_drag_active_)
             {
                 const int mouse_delta_x = input.mouse_x - previous_mouse_x_;
-                camera_yaw_radians_ += static_cast<float>(mouse_delta_x) * mouse_yaw_step;
+                const int mouse_delta_y = input.mouse_y - previous_mouse_y_;
+                camera_yaw_radians_ += static_cast<float>(mouse_delta_x) * mouse_rotation_step;
+                // Screen Y grows downward; dragging upward looks up.
+                camera_pitch_radians_ = std::clamp(
+                    camera_pitch_radians_ - static_cast<float>(mouse_delta_y) * mouse_rotation_step,
+                    -pitch_limit, pitch_limit);
             }
 
             previous_mouse_x_ = input.mouse_x;
+            previous_mouse_y_ = input.mouse_y;
             is_camera_drag_active_ = true;
         }
     }
@@ -132,6 +140,7 @@ void Scene::update_camera_from_input(const InputState& input)
         camera_position_[1] = reset_camera_position_[1];
         camera_position_[2] = reset_camera_position_[2];
         camera_yaw_radians_ = 0.0f;
+        camera_pitch_radians_ = 0.0f;
         is_camera_drag_active_ = false;
     }
 
