@@ -112,7 +112,7 @@ void Renderer::create_lit_mesh_pipeline()
     const ComPtr<ID3DBlob> desaturate_pixel_shader = compile_shader(
         desaturate_shader_source, "desaturate_pixel", "ps_5_0");
 
-    // Fullscreen passes bind either scene color or shadow depth at t0.
+    // Meshes bind shadow depth at t0; fullscreen passes bind scene color or shadow depth.
     D3D12_DESCRIPTOR_RANGE srv_range{};
     srv_range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     srv_range.NumDescriptors = 1;

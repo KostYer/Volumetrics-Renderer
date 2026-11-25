@@ -221,6 +221,11 @@ void Renderer::render(const InputState& input)
     command_list_->RSSetScissorRects(1, &scissor_rect_);
     command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     command_list_->SetGraphicsRootConstantBufferView(1,current_frame_resources().frame_constant_buffer->GetGPUVirtualAddress());
+    ID3D12DescriptorHeap* scene_heaps[] = {srv_heap_.Get()};
+    command_list_->SetDescriptorHeaps(1, scene_heaps);
+    auto shadow_srv = srv_heap_->GetGPUDescriptorHandleForHeapStart();
+    shadow_srv.ptr += device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    command_list_->SetGraphicsRootDescriptorTable(2, shadow_srv);
         
     const D3D12_GPU_VIRTUAL_ADDRESS draw_constant_base =
         current_frame_resources().draw_constant_buffer->GetGPUVirtualAddress();

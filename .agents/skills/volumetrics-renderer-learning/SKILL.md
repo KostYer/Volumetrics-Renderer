@@ -20,7 +20,7 @@ Classify the request before editing:
 - **Status, planning, or clarification:** answer from the README and relevant code. Do not start a lesson or advance its state.
 - **Continue active learning:** resume the exact assignment or question in the handoff. A generic continuation does not skip unanswered verification.
 - **Explicit next block:** after the previous block is closed, start the next authorized block without another approval prompt. Follow the handoff's treatment of separately deferred checks; neither silently skip them nor create two active tasks.
-- **Utility or delegated plumbing:** implement the requested support, briefly explain the result, and report actual checks. Do not attach exercises/quizzes or award lesson credit. Preserve any active learning task.
+- **Utility or delegated plumbing:** implement the requested support and briefly explain its useful result. Follow the communication rules below for checks. Do not attach exercises/quizzes or award lesson credit. Preserve any active learning task.
 - **Instruction/skill maintenance:** make the requested documentation changes without starting the next renderer block or changing completion records.
 
 If a real conflict prevents identifying the authorized work, ask one focused clarification while continuing independent inspection. Do not ask for permission already supplied. Lesson questions check understanding; they are not permission requests.
@@ -44,6 +44,12 @@ Before production edits, establish from the live handoff:
 4. Appropriate behavior checks and 1-10 focused questions about concepts not already demonstrated by practical work. Prepare only the current block, not a milestone's implementation or quizzes.
 
 Inspect existing changes before editing. Explain unfamiliar mechanisms first, using actual project code and short snippets. State the problem, what the assistant implemented, expected observations, and why the important lines exist. Keep shader math in named intermediate steps, with identifiable diffuse/specular contributions and small explained helpers. Avoid compressed nested expressions and ambiguous invented bug scenarios.
+
+## Keep learner-facing replies focused
+
+Do routine preparation, builds, tests, shader compilation, and dependency repairs without narrating those operations. Omit successful-check reports, test-suite counts, debug-layer summaries, and filler announcements such as "The preparation is ready." Do not preface teaching with a work plan about finishing bindings or running checks; begin with the rendering explanation and relevant code once the supporting work is done.
+
+Continue running appropriate checks and recording accurate evidence in the README handoff when updating it. Mention checks in replies only when the user asks, or when an unresolved failure or limitation affects the result or the learner's next action; explain that consequence briefly. Explain plumbing only as needed to understand the rendering behavior, rather than recounting implementation chores.
 
 ## Run the learning sequence
 

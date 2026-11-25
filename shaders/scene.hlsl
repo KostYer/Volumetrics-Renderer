@@ -39,7 +39,14 @@ cbuffer FrameConstants : register(b1)
     float4 spot_direction_world; // XYZ = source-to-scene beam axis, not surface-to-light.
     float4 spot_light; // RGB = color; A = strength before attenuation (0 when disabled).
     float4 spot_cone; // X = cos(inner half-angle), Y = cos(outer half-angle); ZW unused.
+    float4 light_view_projection_row0;
+    float4 light_view_projection_row1;
+    float4 light_view_projection_row2;
+    float4 light_view_projection_row3;
 };
+
+Texture2D<float> directional_shadow_map : register(t0);
+SamplerState shadow_point_sampler : register(s1);
 
 PixelInput vertex_main(VertexInput input)
 {
@@ -74,10 +81,44 @@ float3 safe_normalize_distance(float3 vector1, float3 vector2) // dividing by ze
     return result;
 }
 
+float directional_shadow_visibility(float3 world_position)
+{
+    const float4 position_world = float4(world_position, 1.0);
+    const float4 position_light_clip = float4(
+        dot(light_view_projection_row0, position_world),
+        dot(light_view_projection_row1, position_world),
+        dot(light_view_projection_row2, position_world),
+        dot(light_view_projection_row3, position_world));
+    const float3 position_light_ndc = position_light_clip.xyz / position_light_clip.w;
+
+    // NDC: X/Y in [-1, 1], Z in [0, 1]. Texture V increases downward.
+    const float2 shadow_uv = float2(
+        position_light_ndc.x * 0.5 + 0.5,
+        0.5 - position_light_ndc.y * 0.5);
+    const float receiver_depth = position_light_ndc.z;
+
+    // Outside this finite map we have no occlusion information: treat as lit.
+    if (any(shadow_uv < 0.0) || any(shadow_uv > 1.0) ||
+        receiver_depth < 0.0 || receiver_depth > 1.0)
+        return 1.0;
+
+    const float stored_depth = directional_shadow_map.SampleLevel(shadow_point_sampler, shadow_uv, 0);
+    const float shadow_bias = 0.005;
+    const float result = stored_depth < (receiver_depth - shadow_bias) ? 0.0 : 1.0;
+      
+    // 3.6c learner: compare receiver_depth with stored_depth here.
+    // The neutral return preserves current lighting until the exercise is implemented.
+    return result;
+}
+
 float4 pixel_main(PixelInput input) : SV_TARGET
 {
     const float3 normal = normalize(input.normal);
     const float3 light_direction = normalize(light_direction_world.xyz);
+    
+    //directional light shadows
+    const float lightVisibilityMul = directional_shadow_visibility(input.world_position);
+    //end directional light shadows
     
     const float shininess = 32;
     const float specular_str = .35;
@@ -91,7 +132,7 @@ float4 pixel_main(PixelInput input) : SV_TARGET
     float light_dot = dot(normal, light_direction) > 0 ? 1 : 0;
     float view_dot = dot(normal, view_direction) > 0 ? 1 : 0;
     specular = specular * light_dot * view_dot;
-    const float3 direct_specular_rgb = specular * direct_light.rgb;
+    const float3 direct_specular_rgb = specular * direct_light.rgb * lightVisibilityMul;
     //end specular direct light
     
     //POINT
@@ -103,6 +144,7 @@ float4 pixel_main(PixelInput input) : SV_TARGET
     float3 point_light_direction = safe_normalize_distance(point_position_world.xyz, input.world_position);
     const float3 reflected_light_point = reflect(-point_light_direction, normal);
     float specular_point = pow(saturate(dot(reflected_light_point, view_direction)), shininess);
+
       
     //allow specular only when dot(normal, light_direction) > 0 and dot(normal, direction) > 0
     float point_light_dot = dot(normal, point_light_direction) > 0 ? 1 : 0;
@@ -145,8 +187,10 @@ float4 pixel_main(PixelInput input) : SV_TARGET
 
     const float diffuse_cone_light = saturate(dot(normal, surface_to_cone_dir));
     //END SPOT CONE
+    
+    
 
-    const float diffuse_direct_light = saturate(dot(normal, light_direction));
+    const float diffuse_direct_light = saturate(dot(normal, light_direction)) * lightVisibilityMul;
     const float3 lighting_direct = direct_light.rgb * direct_light.a * diffuse_direct_light;
     const float3 lighting_point = point_light.rgb * point_light.a * diffuse_point_light * attenuation;
     const float3 lighting_cone = spot_light.rgb * spot_light.a * diffuse_cone_light * cone_attenuation;

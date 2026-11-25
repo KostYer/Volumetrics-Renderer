@@ -51,6 +51,9 @@ FrameShaderConstants Renderer::make_frame_shader_constants(const CameraFrame& fr
     constexpr float radians_per_degree = std::numbers::pi_v<float> / 180.0f;
     constants.spot_cone[0] = std::cos(spot.inner_angle_degrees * radians_per_degree);
     constants.spot_cone[1] = std::cos(spot.outer_angle_degrees * radians_per_degree);
+    const Mat4 light_matrix = make_directional_shadow_matrix(
+        scene_bounds_min_, scene_bounds_max_, light.direction_to_light);
+    std::memcpy(constants.light_view_projection, light_matrix.m, sizeof(constants.light_view_projection));
     return constants;
 }
 
@@ -69,9 +72,9 @@ void Renderer::write_frame_constants(const CameraFrame& frame)
     const FrameShaderConstants constants = make_frame_shader_constants(frame);
     std::memcpy(current_frame_resources().frame_constants, &constants, sizeof(constants));
     FrameShaderConstants light_constants = constants;
-    const Mat4 light_matrix = make_directional_shadow_matrix(scene_bounds_min_, scene_bounds_max_, scene_.directional_light().direction_to_light);
-       
-    std::memcpy(light_constants.view_projection, light_matrix.m, sizeof(light_constants.view_projection));
+    // Both passes use exactly the same light projection and depth range.
+    std::memcpy(light_constants.view_projection, constants.light_view_projection,
+        sizeof(light_constants.view_projection));
     std::memcpy(current_frame_resources().frame_constants + frame_constant_stride,
         &light_constants, sizeof(light_constants));
 }
