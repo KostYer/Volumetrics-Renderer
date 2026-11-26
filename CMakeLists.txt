@@ -8,6 +8,11 @@ if(NOT WIN32)
     message(FATAL_ERROR "Volumetrics Renderer currently requires Windows and DirectX 12.")
 endif()
 
+# Explicit project-header dependencies keep incremental builds correct even when
+# localized MSVC /showIncludes output is decoded differently by Rider and Ninja.
+# This small project accepts rebuilding all consumers when a project header changes.
+file(GLOB_RECURSE project_headers CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h")
+
 option(VR_ENABLE_ASAN "Enable AddressSanitizer (requires the matching compiler runtime)" OFF)
 option(VR_ENABLE_GPU_TESTS "Build and register the hidden-window DirectX smoke test" OFF)
 
@@ -16,6 +21,8 @@ if(VR_ENABLE_ASAN AND MSVC)
 endif()
 
 function(vr_configure_target target)
+    get_target_property(target_sources ${target} SOURCES)
+    set_property(SOURCE ${target_sources} APPEND PROPERTY OBJECT_DEPENDS "${project_headers}")
     target_compile_features(${target} PUBLIC cxx_std_20)
     set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
     if(MSVC)
@@ -65,6 +72,8 @@ file(READ "${shadow_preview_shader}" SHADOW_PREVIEW_SHADER_SOURCE)
 # / desaturate
 
 configure_file(cmake/scene_shader_source.h.in generated/scene_shader_source.h @ONLY)
+set_property(SOURCE src/renderer/renderer_pipeline.cpp APPEND PROPERTY OBJECT_DEPENDS
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/scene_shader_source.h")
 
 add_library(renderer_dx12 STATIC
     src/renderer/dx12_helpers.cpp

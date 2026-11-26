@@ -101,11 +101,31 @@ float directional_shadow_visibility(float3 world_position)
     if (any(shadow_uv < 0.0) || any(shadow_uv > 1.0) ||
         receiver_depth < 0.0 || receiver_depth > 1.0)
         return 1.0;
-
-    const float stored_depth = directional_shadow_map.SampleLevel(shadow_point_sampler, shadow_uv, 0);
     const float shadow_bias = 0.0025;
-    const float result = stored_depth < (receiver_depth - shadow_bias) ? 0.0 : 1.0;
     
+    /*const float stored_depth = directional_shadow_map.SampleLevel(shadow_point_sampler, shadow_uv, 0);
+    const float result = stored_depth < (receiver_depth - shadow_bias) ? 0.0 : 1.0;*/
+    
+    uint width, height;
+    directional_shadow_map.GetDimensions(width, height);
+
+    const float2 texel_size = 1.0 / float2(width, height);
+    
+    float accumulated_result = 0.0;
+    const float samples = 9;
+    
+    for (int y = -1; y <= 1; ++y)
+    {
+        for (int x = -1; x <= 1; ++x)
+        {
+            const float2 sample_uv = shadow_uv + float2(x, y) * texel_size;
+            const float stored_depth = directional_shadow_map.SampleLevel(shadow_point_sampler, sample_uv, 0);
+            const float sample_visibility = stored_depth < (receiver_depth - shadow_bias) ? 0.0 : 1.0;
+            accumulated_result += sample_visibility;
+        }
+    }
+     
+    float result = accumulated_result / samples;
     return result;
 }
 
@@ -116,6 +136,7 @@ float4 pixel_main(PixelInput input) : SV_TARGET
     
     //directional light shadows
      const float lightVisibilityMul = directional_shadow_visibility(input.world_position);
+   // return float4(lightVisibilityMul.xxx, 1.0);
     //end directional light shadows
     
     const float shininess = 32;
