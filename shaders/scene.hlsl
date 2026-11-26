@@ -112,11 +112,11 @@ float directional_shadow_visibility(float3 world_position)
     const float2 texel_size = 1.0 / float2(width, height);
     
     float accumulated_result = 0.0;
-    const float samples = 9;
+    const float samples = 25;
     
-    for (int y = -1; y <= 1; ++y)
+    for (int y = -2; y <= 2; ++y)
     {
-        for (int x = -1; x <= 1; ++x)
+        for (int x = -2; x <= 2; ++x)
         {
             const float2 sample_uv = shadow_uv + float2(x, y) * texel_size;
             

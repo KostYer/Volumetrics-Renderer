@@ -31,7 +31,7 @@ private:
     void create_shadow_resources();
     void render_shadow_depth();
     void draw_shadow_preview(D3D12_CPU_DESCRIPTOR_HANDLE target);
-    static constexpr UINT shadow_map_size = 1024;
+    static constexpr UINT shadow_map_size = 2048;
     ComPtr<ID3D12Resource> shadow_depth_;
     ComPtr<ID3D12DescriptorHeap> shadow_dsv_heap_;
     ComPtr<ID3D12PipelineState> shadow_pipeline_state_;
