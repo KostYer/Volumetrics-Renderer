@@ -112,6 +112,8 @@ void Renderer::create_lit_mesh_pipeline()
     const ComPtr<ID3DBlob> desaturate_pixel_shader = compile_shader(
         desaturate_shader_source, "desaturate_pixel", "ps_5_0");
 
+  
+    
     // Meshes bind shadow depth at t0; fullscreen passes bind scene color or shadow depth.
     D3D12_DESCRIPTOR_RANGE srv_range{};
     srv_range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
@@ -135,13 +137,13 @@ void Renderer::create_lit_mesh_pipeline()
     root_parameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
     D3D12_STATIC_SAMPLER_DESC sampler_desc{};
-    sampler_desc.Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
+    sampler_desc.Filter = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
     sampler_desc.AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     sampler_desc.AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     sampler_desc.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     sampler_desc.MipLODBias = 0.0f;
     sampler_desc.MaxAnisotropy = 1;
-    sampler_desc.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+    sampler_desc.ComparisonFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
     sampler_desc.BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_BLACK;
     sampler_desc.MinLOD = 0.0f;
     sampler_desc.MaxLOD = D3D12_FLOAT32_MAX;
@@ -222,6 +224,7 @@ void Renderer::create_lit_mesh_pipeline()
     shadow_desc.RasterizerState = rasterizer_state(D3D12_CULL_MODE_NONE);
     shadow_desc.RasterizerState.SlopeScaledDepthBias = 1.0f;
     shadow_desc.RasterizerState.DepthBiasClamp = 0.05f;
+   
     throw_if_failed(device_->CreateGraphicsPipelineState(&shadow_desc, IID_PPV_ARGS(&shadow_pipeline_state_)),
         "Failed to create shadow depth pipeline.");
 

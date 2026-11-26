@@ -46,7 +46,7 @@ cbuffer FrameConstants : register(b1)
 };
 
 Texture2D<float> directional_shadow_map : register(t0);
-SamplerState shadow_point_sampler : register(s1);
+SamplerComparisonState  shadow_point_sampler : register(s1);
 
 PixelInput vertex_main(VertexInput input)
 {
@@ -119,8 +119,13 @@ float directional_shadow_visibility(float3 world_position)
         for (int x = -1; x <= 1; ++x)
         {
             const float2 sample_uv = shadow_uv + float2(x, y) * texel_size;
-            const float stored_depth = directional_shadow_map.SampleLevel(shadow_point_sampler, sample_uv, 0);
-            const float sample_visibility = stored_depth < (receiver_depth - shadow_bias) ? 0.0 : 1.0;
+            
+            
+            float sample_visibility = directional_shadow_map.SampleCmpLevelZero(
+                                    shadow_point_sampler,
+                                    sample_uv,                    // float2 UV
+                                    receiver_depth - shadow_bias   // float comparison depth
+);
             accumulated_result += sample_visibility;
         }
     }
