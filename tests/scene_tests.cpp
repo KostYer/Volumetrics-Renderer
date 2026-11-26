@@ -259,7 +259,7 @@ int main(int argc, char** argv)
                     "View no longer cancels matching object translation");
 
         require(argc > 0, "Missing executable path");
-        const auto asset = std::filesystem::absolute(argv[0]).parent_path() / "assets/scenes/ObjectsSet1.glb";
+        const auto asset = std::filesystem::absolute(argv[0]).parent_path() / "assets/scenes/scene_0.glb";
         const auto imported = vr::load_glb_scene(asset);
         check_initial_framing(imported, 16.0f/9.0f);
         check_initial_framing(imported, 4.0f/9.0f);

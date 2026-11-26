@@ -70,7 +70,7 @@ int main(int argc, char** argv)
     {
         require(argc > 0, "Missing executable path");
         const auto directory = std::filesystem::absolute(argv[0]).parent_path();
-        const auto source = directory / "assets/scenes/ObjectsSet1.glb";
+        const auto source = directory / "assets/scenes/scene_0.glb";
         const auto scratch = directory / "import-test-fixture.glb";
         std::ifstream input(source, std::ios::binary);
         const std::vector<char> original{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};

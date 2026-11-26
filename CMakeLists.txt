@@ -46,7 +46,8 @@ add_library(scene_core STATIC
     src/assets/cgltf_impl.cpp
     src/assets/procedural_assets.cpp
     src/math/transforms.cpp
-    src/scene/scene.cpp)
+    src/scene/scene.cpp
+    src/scene/startup_settings.cpp)
 target_include_directories(scene_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(scene_core SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cgltf")
 vr_configure_target(scene_core)
@@ -91,13 +92,15 @@ add_executable(volumetrics_renderer WIN32 src/platform/windows_app.cpp src/platf
 target_link_libraries(volumetrics_renderer PRIVATE renderer_dx12)
 vr_configure_target(volumetrics_renderer)
 
-# Ship the single authored scene beside each executable. Copy on every build so
-# re-exporting the GLB does not require a C++ source edit or CMake regeneration.
+# Stage settings and all scene assets on every build, including newly added GLBs.
 add_custom_target(renderer_scene_asset
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:volumetrics_renderer>/assets/scenes"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/assets/scenes"
+            "$<TARGET_FILE_DIR:volumetrics_renderer>/assets/scenes"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/assets/scenes/ObjectsSet1.glb"
-            "$<TARGET_FILE_DIR:volumetrics_renderer>/assets/scenes/ObjectsSet1.glb"
+            "${CMAKE_CURRENT_SOURCE_DIR}/settings.ini"
+            "$<TARGET_FILE_DIR:volumetrics_renderer>/settings.ini"
         VERBATIM)
 add_dependencies(volumetrics_renderer renderer_scene_asset)
 
@@ -106,6 +109,10 @@ add_custom_target(directx_sandbox DEPENDS volumetrics_renderer)
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(startup_settings_tests tests/startup_settings_tests.cpp)
+    target_link_libraries(startup_settings_tests PRIVATE scene_core)
+    vr_configure_target(startup_settings_tests)
+    add_test(NAME startup_settings COMMAND startup_settings_tests)
     add_executable(renderer_core_tests tests/scene_tests.cpp)
     target_link_libraries(renderer_core_tests PRIVATE scene_core)
     vr_configure_target(renderer_core_tests)

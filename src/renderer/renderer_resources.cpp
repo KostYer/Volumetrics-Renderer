@@ -1,6 +1,7 @@
 #include "renderer/renderer.h"
 #include "renderer/dx12_helpers.h"
 #include "assets/gltf_import.h"
+#include "scene/startup_settings.h"
 
 #include <cstring>
 #include <stdexcept>
@@ -18,7 +19,7 @@ void Renderer::create_scene_mesh_resources()
     if (length == 0 || length >= executable.size())
         throw std::runtime_error("Cannot resolve executable path for the scene asset.");
     executable.resize(length);
-    const auto path = std::filesystem::path(executable).parent_path() / "assets/scenes/ObjectsSet1.glb";
+    const auto path = resolve_startup_scene(std::filesystem::path(executable).parent_path());
     const ImportedScene imported = load_glb_scene(path);
     std::memcpy(scene_bounds_min_, imported.bounds_min, sizeof(scene_bounds_min_));
     std::memcpy(scene_bounds_max_, imported.bounds_max, sizeof(scene_bounds_max_));
