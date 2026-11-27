@@ -7,8 +7,8 @@ inline constexpr char scene_shader_source[] = R"VRSHADER(@SCENE_SHADER_SOURCE@)V
 inline constexpr char fullscreen_shader_source[] =
     R"VRSHADER(@FULLSCREEN_SHADER_SOURCE@)VRSHADER";
 
-inline constexpr char desaturate_shader_source[] =
-    R"VRSHADER(@DESATURATE_SHADER_SOURCE@)VRSHADER";
+inline constexpr char scene_output_shader_source[] =
+    R"VRSHADER(@SCENE_OUTPUT_SHADER_SOURCE@)VRSHADER";
 inline constexpr char shadow_preview_shader_source[] =
     R"VRSHADER(@SHADOW_PREVIEW_SHADER_SOURCE@)VRSHADER";
 

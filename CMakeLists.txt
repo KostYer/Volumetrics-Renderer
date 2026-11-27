@@ -58,19 +58,19 @@ set(scene_shader "${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${scene_shader}")
 file(READ "${scene_shader}" SCENE_SHADER_SOURCE)
 
-# desaturate
+# Fullscreen scene output
 set(fullscreen_shader "${CMAKE_CURRENT_SOURCE_DIR}/shaders/fullscreenVS.hlsl")
-set(desaturate_shader "${CMAKE_CURRENT_SOURCE_DIR}/shaders/desaturatePS.hlsl")
+set(scene_output_shader "${CMAKE_CURRENT_SOURCE_DIR}/shaders/sceneOutputPS.hlsl")
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${fullscreen_shader}" "${desaturate_shader}")
+        "${fullscreen_shader}" "${scene_output_shader}")
 
 file(READ "${fullscreen_shader}" FULLSCREEN_SHADER_SOURCE)
-file(READ "${desaturate_shader}" DESATURATE_SHADER_SOURCE)
+file(READ "${scene_output_shader}" SCENE_OUTPUT_SHADER_SOURCE)
 set(shadow_preview_shader "${CMAKE_CURRENT_SOURCE_DIR}/shaders/shadowDepthPreviewPS.hlsl")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${shadow_preview_shader}")
 file(READ "${shadow_preview_shader}" SHADOW_PREVIEW_SHADER_SOURCE)
-# / desaturate
+# / Fullscreen scene output
 
 configure_file(cmake/scene_shader_source.h.in generated/scene_shader_source.h @ONLY)
 set_property(SOURCE src/renderer/renderer_pipeline.cpp APPEND PROPERTY OBJECT_DEPENDS
