@@ -82,10 +82,10 @@ add_library(renderer_dx12 STATIC
     src/renderer/renderer_constants.cpp
     src/renderer/renderer_pipeline.cpp
     src/renderer/renderer_resources.cpp)
-target_sources(renderer_dx12 PRIVATE src/renderer/renderer_shadow.cpp)
+target_sources(renderer_dx12 PRIVATE src/renderer/renderer_shadow.cpp src/renderer/renderer_textures.cpp)
 target_include_directories(renderer_dx12 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(renderer_dx12 PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(renderer_dx12 PUBLIC scene_core d3d12 d3dcompiler dxgi)
+target_link_libraries(renderer_dx12 PUBLIC scene_core d3d12 d3dcompiler dxgi windowscodecs ole32)
 vr_configure_target(renderer_dx12)
 
 add_executable(volumetrics_renderer WIN32 src/platform/windows_app.cpp src/platform/window_aspect.cpp)

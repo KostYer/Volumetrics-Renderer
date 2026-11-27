@@ -152,7 +152,7 @@ void check_mesh(const vr::MeshData& mesh, std::size_t vertices, std::size_t indi
 {
     require(mesh.vertices.size() == vertices && mesh.indices.size() == indices,
         "Primitive vertex/index counts changed");
-    for (std::uint16_t index : mesh.indices)
+    for (std::uint32_t index : mesh.indices)
         require(index < mesh.vertices.size(), "Primitive has an invalid index");
 }
 
@@ -323,34 +323,34 @@ int main(int argc, char** argv)
         require(scene.objects()[0].transform.position[0] == 0, "Imported geometry should stay static");
         vr::InputState input;
         require(!scene.desaturation_enabled(), "Desaturation should start disabled");
-        require(scene.point_light().enabled, "Point light should start enabled");
+        require(!scene.point_light().enabled, "Point light should start disabled");
         input.point_light_key = input.desaturation_key = input.culling_key = true;
         scene.update(input);
         require(!scene.back_face_culling_enabled() && scene.desaturation_enabled(), "Toggle press failed");
-        require(!scene.point_light().enabled, "Point light toggle press failed");
+        require(scene.point_light().enabled, "Point light toggle press failed");
         scene.update(input);
         require(!scene.back_face_culling_enabled() && scene.desaturation_enabled(), "Held key toggled repeatedly");
-        require(!scene.point_light().enabled, "Held point light key toggled repeatedly");
+        require(scene.point_light().enabled, "Held point light key toggled repeatedly");
         scene.update({});
         scene.update(input);
         require(scene.back_face_culling_enabled() && !scene.desaturation_enabled(), "Second key press failed");
-        require(scene.point_light().enabled, "Second point light key press failed");
-        require(scene.spot_light().enabled, "Other toggles changed the spot light");
+        require(!scene.point_light().enabled, "Second point light key press failed");
+        require(!scene.spot_light().enabled, "Other toggles changed the spot light");
         input = {};
         input.spot_light_key = true;
         scene.update(input);
-        require(!scene.spot_light().enabled && scene.point_light().enabled,
+        require(scene.spot_light().enabled && !scene.point_light().enabled,
             "Spot toggle should affect only the spot light");
         scene.update(input);
-        require(!scene.spot_light().enabled, "Held spot key toggled repeatedly");
+        require(scene.spot_light().enabled, "Held spot key toggled repeatedly");
         input = {};
         input.reset_light = input.reset_camera = true;
         scene.update(input);
-        require(!scene.spot_light().enabled, "Camera/directional reset changed spot toggle");
+        require(scene.spot_light().enabled, "Camera/directional reset changed spot toggle");
         input = {};
         input.spot_light_key = true;
         scene.update(input);
-        require(scene.spot_light().enabled, "Second spot key press failed");
+        require(!scene.spot_light().enabled, "Second spot key press failed");
         input = {};
         input.forward = true;
         input.delta_seconds = 1.0f / 60;

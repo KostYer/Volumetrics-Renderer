@@ -1,5 +1,6 @@
 #include "scene/scene.h"
 #include "assets/gltf_import.h"
+#include "scene/startup_settings.h"
 
 #include <cmath>
 #include <algorithm>
@@ -48,6 +49,31 @@ void Scene::set_imported_geometry(const ImportedScene& imported, float aspect_ra
     update(reset);
 }
 
+void Scene::apply_defaults(const SceneDefaults& defaults)
+{
+    if (defaults.camera)
+    {
+        std::copy(std::begin(defaults.camera->position), std::end(defaults.camera->position),
+            std::begin(reset_camera_position_));
+        reset_camera_yaw_radians_ = defaults.camera->yaw_radians;
+        reset_camera_pitch_radians_ = defaults.camera->pitch_radians;
+    }
+    default_directional_light_ = DirectionalLight{};
+    if (defaults.directional_light_angles)
+    {
+        constexpr float radians_per_degree = std::numbers::pi_v<float> / 180.0f;
+        const float azimuth = (*defaults.directional_light_angles)[0] * radians_per_degree;
+        const float elevation = (*defaults.directional_light_angles)[1] * radians_per_degree;
+        auto& direction = default_directional_light_.direction_to_light;
+        direction[0] = std::cos(elevation) * std::sin(azimuth);
+        direction[1] = std::sin(elevation);
+        direction[2] = std::cos(elevation) * std::cos(azimuth);
+    }
+    InputState reset{};
+    reset.reset_camera = reset.reset_light = true;
+    update(reset);
+}
+
 void Scene::update(const InputState& input)
 {
     update_camera_from_input(input);
@@ -80,7 +106,7 @@ void Scene::update_light_from_input(const InputState& input)
 
     if (input.reset_light)
     {
-        directional_light_ = DirectionalLight{};
+        directional_light_ = default_directional_light_;
         return;
     }
     const float yaw_input = static_cast<float>(input.light_right) - static_cast<float>(input.light_left);
@@ -139,8 +165,8 @@ void Scene::update_camera_from_input(const InputState& input)
         camera_position_[0] = reset_camera_position_[0];
         camera_position_[1] = reset_camera_position_[1];
         camera_position_[2] = reset_camera_position_[2];
-        camera_yaw_radians_ = 0.0f;
-        camera_pitch_radians_ = 0.0f;
+        camera_yaw_radians_ = reset_camera_yaw_radians_;
+        camera_pitch_radians_ = reset_camera_pitch_radians_;
         is_camera_drag_active_ = false;
     }
 

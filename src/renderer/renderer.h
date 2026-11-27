@@ -1,6 +1,7 @@
 #pragma once
 
 #include "renderer/gpu_types.h"
+#include "assets/gltf_import.h"
 
 #include <array>
 #include <cstdint>
@@ -49,6 +50,9 @@ private:
     void create_scene_mesh_resources();
     void create_scene_draw_items();
     void create_scene_texture_resources();
+    void create_material_textures();
+    void bind_material(UINT draw_index);
+    ComPtr<ID3D12Resource> upload_color_texture(const ImportedImage& image);
     void create_scene_constant_buffers();
     void create_gpu_synchronization_objects();
     void add_desaturate_texture();
@@ -67,12 +71,12 @@ private:
     FrameShaderConstants make_frame_shader_constants(const CameraFrame& frame) const;
     DrawConstants make_draw_constants(
         const ObjectTransform& object,
-        const float (&color_tint)[4]) const;
+        const Material& material) const;
     void write_frame_constants(const CameraFrame& frame);
     void write_draw_constants(
         UINT draw_index,
         const ObjectTransform& object,
-        const float (&color_tint)[4]);
+        const Material& material);
     ID3D12PipelineState* current_pipeline_state() const;
     void create_fence();
     void wait_for_gpu();
@@ -94,6 +98,9 @@ private:
     ComPtr<ID3D12DescriptorHeap> rtv_heap_;
     ComPtr<ID3D12DescriptorHeap> dsv_heap_;
     ComPtr<ID3D12DescriptorHeap> srv_heap_;
+    ComPtr<ID3D12DescriptorHeap> material_sampler_heap_;
+    std::vector<ComPtr<ID3D12Resource>> material_textures_;
+    std::vector<ImportedImage> pending_images_;
     std::array<ComPtr<ID3D12Resource>, frame_count> render_targets_;
     ComPtr<ID3D12Resource> depth_stencil_;
     ComPtr<ID3D12Resource> desaturate_rt_;

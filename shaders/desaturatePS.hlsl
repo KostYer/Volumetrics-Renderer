@@ -1,5 +1,5 @@
 Texture2D scene_texture : register(t0);
-SamplerState scene_sampler : register(s1);
+SamplerState scene_sampler : register(s0);
 
 float4 desaturate_pixel(
     float4 position : SV_POSITION,

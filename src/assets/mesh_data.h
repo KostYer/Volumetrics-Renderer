@@ -26,7 +26,7 @@ static_assert(sizeof(Vertex) == sizeof(float) * 12);
 struct MeshData
 {
     std::vector<Vertex> vertices;
-    std::vector<std::uint16_t> indices;
+    std::vector<std::uint32_t> indices;
 };
 
 MeshData make_cube_mesh();

@@ -4,6 +4,7 @@ struct VertexInput
     float3 position : POSITION;
     float3 normal : NORMAL;
     float4 color : COLOR;
+    float2 uv : TEXCOORD0;
 };
 
 struct PixelInput
@@ -12,6 +13,7 @@ struct PixelInput
     float4 color : COLOR;
     float3 normal : NORMAL;
     float3 world_position : TEXCOORD0;
+    float2 uv : TEXCOORD1;
 };
 
 cbuffer DrawConstants : register(b0)
@@ -21,6 +23,7 @@ cbuffer DrawConstants : register(b0)
     float4 model_row2;
     float4 model_row3;
     float4 color_tint;
+    float4 material_params;
 };
 
 cbuffer FrameConstants : register(b1)
@@ -47,6 +50,8 @@ cbuffer FrameConstants : register(b1)
 
 Texture2D<float> directional_shadow_map : register(t0);
 SamplerComparisonState  shadow_point_sampler : register(s1);
+Texture2D<float4> base_color_texture : register(t1);
+SamplerState material_sampler : register(s2);
 
 PixelInput vertex_main(VertexInput input)
 {
@@ -64,6 +69,7 @@ PixelInput vertex_main(VertexInput input)
         dot(view_projection_row2, world_position),
         dot(view_projection_row3, world_position));
     output.color = input.color;
+    output.uv = input.uv;
     output.world_position = world_position.xyz;
     output.normal = float3(
         dot(model_row0.xyz, input.normal),
@@ -134,9 +140,26 @@ float directional_shadow_visibility(float3 world_position)
     return result;
 }
 
-float4 pixel_main(PixelInput input) : SV_TARGET
+float4 sample_base_color(PixelInput input)
 {
-    const float3 normal = normalize(input.normal);
+    const float4 sampled_color = base_color_texture.Sample(material_sampler, input.uv);
+    const float4 base_color = sampled_color * input.color * color_tint;
+    if (material_params.x >= 0.0)
+        clip(base_color.a - material_params.x);
+    return base_color;
+}
+
+// Alpha-tested geometry writes the same silhouette into the light's depth map.
+void shadow_pixel(PixelInput input)
+{
+    sample_base_color(input);
+}
+
+float4 pixel_main(PixelInput input, bool front_face : SV_IsFrontFace) : SV_TARGET
+{
+    const float4 base_color = sample_base_color(input);
+    float3 normal = normalize(input.normal);
+    if (material_params.y > 0.5 && !front_face) normal = -normal;
     const float3 light_direction = normalize(light_direction_world.xyz);
     
     //directional light shadows
@@ -220,7 +243,7 @@ float4 pixel_main(PixelInput input) : SV_TARGET
     const float3 lighting_cone = spot_light.rgb * spot_light.a * diffuse_cone_light * cone_attenuation;
     const float3 lighting_all =  ambient_light.rgb + lighting_direct + lighting_point + lighting_cone;
     const float3 specular_rgb = direct_specular_rgb + point_specular_rgb + cone_specular_rgb;
-    const float4 result = float4((input.color.rgb * color_tint.rgb * lighting_all) + specular_rgb, input.color.a * color_tint.a);
+    const float4 result = float4((base_color.rgb * lighting_all) + specular_rgb, base_color.a);
     
     return result;
 }

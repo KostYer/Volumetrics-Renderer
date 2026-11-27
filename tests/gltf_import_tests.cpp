@@ -6,6 +6,7 @@
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
+#include <algorithm>
 
 namespace
 {
@@ -130,6 +131,60 @@ int main(int argc, char** argv)
         require(near(parented.meshes[1].geometry.vertices[0].position[0], base.vertices[0].position[0]+2) &&
             near(parented.meshes[1].geometry.vertices[0].position[2], base.vertices[0].position[2]-4),
             "Parent transform was not applied");
+
+        // Exercise the new real scene's 32-bit path and image/material ownership.
+        const auto tree_scene = vr::load_glb_scene(directory / "assets/scenes/scene_1.glb");
+        require(tree_scene.meshes.size() == 7 && tree_scene.images.size() == 5 &&
+            tree_scene.materials.size() == 6, "Representative scene parts/base-color image selection changed");
+        std::size_t large_meshes = 0;
+        for (const auto& part : tree_scene.meshes)
+        {
+            const auto& geometry = part.geometry;
+            const auto max_index = *std::max_element(geometry.indices.begin(), geometry.indices.end());
+            require(max_index < geometry.vertices.size(), "Imported index is out of range");
+            if (geometry.vertices.size() > 65536)
+            {
+                require(max_index > 65535, "32-bit mesh indices were truncated");
+                ++large_meshes;
+            }
+            require(tree_scene.materials.at(part.material_index).base_color_image >= 0,
+                "Representative scene lost a base-color texture assignment");
+        }
+        require(large_meshes == 2, "Expected large bark and leaf parts");
+
+        // Synthetic UV selection/rotation fixture: TEXCOORD_0 deliberately uses
+        // normal data (valid VEC3 when unused); the texture must select set1.
+        auto textured_bytes = edit_json(original,
+            "\"asset\":", "\"extensionsRequired\":[\"KHR_texture_transform\"],"
+            "\"images\":[{\"bufferView\":0,\"mimeType\":\"image/png\"}],"
+            "\"textures\":[{\"source\":0}],\"asset\":");
+        textured_bytes = edit_json(textured_bytes, "\"TEXCOORD_0\":2",
+            "\"TEXCOORD_0\":1,\"TEXCOORD_1\":2");
+        textured_bytes = edit_json(textured_bytes, "\"pbrMetallicRoughness\":{",
+            "\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0,\"texCoord\":1,"
+            "\"extensions\":{\"KHR_texture_transform\":{\"offset\":[0.25,0.75],"
+            "\"scale\":[2,3],\"rotation\":1.5707963267948966}}},");
+        write_file(scratch, textured_bytes);
+        const auto textured = vr::load_glb_scene(scratch);
+        require(textured.images.size() == 1 && textured.images[0].encoded_bytes.size() == 288 &&
+            textured.materials[1].base_color_image == 0, "Embedded image ownership failed");
+        for (std::size_t i = 0; i < baseline.meshes[0].geometry.vertices.size(); ++i)
+        {
+            const auto& before = baseline.meshes[0].geometry.vertices[i];
+            const auto& after = textured.meshes[0].geometry.vertices[i];
+            require(near(after.uv[0], 0.25f - before.uv[1] * 3) &&
+                near(after.uv[1], 0.75f + before.uv[0] * 2), "UV set1/rotation/scale/offset failed");
+        }
+        const auto masked_bytes = edit_json(textured_bytes, "\"doubleSided\":true",
+            "\"doubleSided\":true,\"alphaMode\":\"MASK\",\"alphaCutoff\":0.35");
+        write_file(scratch, masked_bytes);
+        const auto masked = vr::load_glb_scene(scratch);
+        require(masked.materials[1].double_sided && near(masked.materials[1].alpha_cutoff, 0.35f),
+            "MASK/double-sided material properties lost");
+        require(textured.materials[1].alpha_cutoff < 0, "OPAQUE must not infer alpha cutout from its image");
+        reject(scratch, edit_json(textured_bytes, "\"texCoord\":1", "\"texCoord\":5"), "missing TEXCOORD");
+        reject(scratch, edit_json(original, "\"asset\":",
+            "\"extensionsRequired\":[\"KHR_unknown_test\"],\"asset\":"), "Required glTF extension");
         std::filesystem::remove(scratch);
         std::cout << "GLB errors, node hierarchy, mirrored/nonuniform transforms and normals passed.\n";
         return 0;

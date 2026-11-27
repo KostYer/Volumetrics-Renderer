@@ -7,6 +7,7 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <cstring>
 
 namespace vr
 {
@@ -17,10 +18,10 @@ void require(bool condition, const char* message)
     if (!condition) throw std::runtime_error(message);
 }
 
-const cgltf_accessor* attribute(const cgltf_primitive& primitive, cgltf_attribute_type type)
+const cgltf_accessor* attribute(const cgltf_primitive& primitive, cgltf_attribute_type type, int index = 0)
 {
     for (cgltf_size i = 0; i < primitive.attributes_count; ++i)
-        if (primitive.attributes[i].type == type && primitive.attributes[i].index == 0)
+        if (primitive.attributes[i].type == type && primitive.attributes[i].index == index)
             return primitive.attributes[i].data;
     return nullptr;
 }
@@ -30,7 +31,7 @@ void check_attribute(const cgltf_accessor* accessor, cgltf_type type, cgltf_size
     require(accessor && accessor->type == type && accessor->count == count &&
         accessor->component_type == cgltf_component_type_r_32f && !accessor->normalized &&
         !accessor->is_sparse && accessor->buffer_view && accessor->buffer_view->buffer->data,
-        "Expected dense float POSITION/NORMAL/TEXCOORD_0 arrays with matching counts.");
+        "Expected dense float POSITION/NORMAL/TEXCOORD arrays with matching counts.");
 }
 
 // Column-major glTF matrix. Cofactors / determinant form the inverse transpose.
@@ -93,9 +94,16 @@ MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransfor
         primitive.targets_count == 0, "Only uncompressed static triangles are supported.");
     const auto* positions = attribute(primitive, cgltf_attribute_type_position);
     const auto* normals = attribute(primitive, cgltf_attribute_type_normal);
-    const auto* uvs = attribute(primitive, cgltf_attribute_type_texcoord);
-    require(positions && positions->count > 0 && positions->count <= 65536,
-        "Mesh must contain 1..65536 vertices (current 16-bit GPU index path).");
+    const cgltf_texture_view* texture = primitive.material && primitive.material->has_pbr_metallic_roughness
+        ? &primitive.material->pbr_metallic_roughness.base_color_texture : nullptr;
+    const bool textured = texture && texture->texture;
+    const int uv_index = textured ? (texture->has_transform && texture->transform.has_texcoord
+        ? texture->transform.texcoord : texture->texcoord) : 0;
+    const auto* uvs = attribute(primitive, cgltf_attribute_type_texcoord, uv_index);
+    require(!textured || uvs, "Base-color texture references a missing TEXCOORD set.");
+    require(positions && positions->count > 0 &&
+        positions->count <= (std::numeric_limits<std::uint32_t>::max)() / sizeof(Vertex),
+        "Vertex buffer exceeds the 32-bit GPU buffer-view size limit.");
     check_attribute(positions, cgltf_type_vec3, positions->count);
     check_attribute(normals, cgltf_type_vec3, positions->count);
     if (uvs) check_attribute(uvs, cgltf_type_vec2, positions->count);
@@ -108,6 +116,16 @@ MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransfor
         require(cgltf_accessor_read_float(positions, index, vertex.position, 3) &&
             cgltf_accessor_read_float(normals, index, vertex.normal, 3), "Cannot decode vertex attributes.");
         if (uvs) require(cgltf_accessor_read_float(uvs, index, vertex.uv, 2), "Cannot decode UVs.");
+        if (textured && texture->has_transform)
+        {
+            const auto& uv_transform = texture->transform;
+            const float u = vertex.uv[0] * uv_transform.scale[0];
+            const float v = vertex.uv[1] * uv_transform.scale[1];
+            const float cosine = std::cos(uv_transform.rotation);
+            const float sine = std::sin(uv_transform.rotation);
+            vertex.uv[0] = uv_transform.offset[0] + cosine * u - sine * v;
+            vertex.uv[1] = uv_transform.offset[1] + sine * u + cosine * v;
+        }
         require(std::isfinite(vertex.uv[0]) && std::isfinite(vertex.uv[1]), "Non-finite UV.");
         std::fill(std::begin(vertex.color), std::end(vertex.color), 1.0f);
         transform.apply(vertex);
@@ -123,14 +141,14 @@ MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransfor
              indices->component_type == cgltf_component_type_r_32u), "Unsupported index accessor.");
     }
     const cgltf_size count = indices ? indices->count : positions->count;
-    require(count > 0 && count % 3 == 0 && count <= (std::numeric_limits<std::uint32_t>::max)() / 2,
+    require(count > 0 && count % 3 == 0 && count <= (std::numeric_limits<std::uint32_t>::max)() / 4,
         "Triangle index count is empty, incomplete, or exceeds GPU buffer limits.");
     mesh.indices.resize(count);
     for (cgltf_size index = 0; index < count; ++index)
     {
         const cgltf_size value = indices ? cgltf_accessor_read_index(indices, index) : index;
         require(value < positions->count, "Mesh index is outside its vertex array.");
-        mesh.indices[index] = static_cast<std::uint16_t>(value);
+        mesh.indices[index] = static_cast<std::uint32_t>(value);
     }
     if (transform.reverse_winding)
         for (cgltf_size index = 0; index < count; index += 3)
@@ -158,7 +176,9 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
         const cgltf_result parsed = cgltf_parse(&options, bytes.data(), bytes.size(), &raw);
         require(parsed == cgltf_result_success, "Invalid GLB header or scene JSON.");
         const std::unique_ptr<cgltf_data, decltype(&cgltf_free)> data(raw, cgltf_free);
-        require(data->extensions_required_count == 0, "Required glTF extensions are not supported.");
+        for (cgltf_size index = 0; index < data->extensions_required_count; ++index)
+            require(std::strcmp(data->extensions_required[index], "KHR_texture_transform") == 0,
+                "Required glTF extension is not supported.");
         require(data->animations_count == 0 && data->skins_count == 0,
             "Only static scenes are supported; export without animation or skinning.");
         require(data->buffers_count == 1 && !data->buffers[0].uri, "Expected one embedded GLB buffer.");
@@ -191,12 +211,22 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
         if (!selected && data->scenes_count == 1) selected = &data->scenes[0];
         require(selected != nullptr, "GLB needs a default scene (or exactly one scene).");
         ImportedScene result;
+        std::vector<int> image_mapping(data->images_count, -1);
         result.materials.push_back(Material{"Default"});
         for (cgltf_size i = 0; i < data->materials_count; ++i)
         {
             const auto& source = data->materials[i];
             Material material;
             material.name = source.name ? source.name : "Material";
+            material.double_sided = source.double_sided != 0;
+            require(source.alpha_mode != cgltf_alpha_mode_blend,
+                "Alpha BLEND is not supported yet; use OPAQUE or MASK.");
+            if (source.alpha_mode == cgltf_alpha_mode_mask)
+            {
+                require(std::isfinite(source.alpha_cutoff) && source.alpha_cutoff >= 0 && source.alpha_cutoff <= 1,
+                    "Invalid alpha cutoff.");
+                material.alpha_cutoff = source.alpha_cutoff;
+            }
             if (source.has_pbr_metallic_roughness)
             {
                 const auto& color = source.pbr_metallic_roughness.base_color_factor;
@@ -205,6 +235,33 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
                     require(std::isfinite(color[channel]) && color[channel] >= 0 && color[channel] <= 1,
                         "Material base color must be finite and within [0, 1].");
                     material.base_color[channel] = color[channel];
+                }
+                const auto* texture = source.pbr_metallic_roughness.base_color_texture.texture;
+                if (texture)
+                {
+                    const auto* image = texture->image;
+                    require(image && !image->uri && image->buffer_view && image->buffer_view->size > 0 &&
+                        image->buffer_view->buffer->data,
+                        "Base-color image must be embedded in the GLB.");
+                    require(image->mime_type && (std::strcmp(image->mime_type, "image/png") == 0 ||
+                        std::strcmp(image->mime_type, "image/jpeg") == 0), "Expected PNG/JPEG base-color image.");
+                    const auto image_index = static_cast<std::size_t>(image - data->images);
+                    if (image_mapping[image_index] < 0)
+                    {
+                        const auto* view = image->buffer_view;
+                        const auto* begin = static_cast<const std::uint8_t*>(view->buffer->data) + view->offset;
+                        image_mapping[image_index] = static_cast<int>(result.images.size());
+                        result.images.push_back(ImportedImage{image->name ? image->name : "Image",
+                            std::vector<std::uint8_t>(begin, begin + view->size)});
+                    }
+                    material.base_color_image = image_mapping[image_index];
+                    if (texture->sampler)
+                    {
+                        material.wrap_u = texture->sampler->wrap_s;
+                        material.wrap_v = texture->sampler->wrap_t;
+                    }
+                    for (auto wrap : {material.wrap_u, material.wrap_v})
+                        require(wrap == 10497 || wrap == 33071 || wrap == 33648, "Unsupported texture wrap mode.");
                 }
             }
             result.materials.push_back(std::move(material));

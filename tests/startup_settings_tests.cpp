@@ -1,10 +1,12 @@
 #include "scene/startup_settings.h"
+#include "scene/scene.h"
 
 #include <chrono>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <cmath>
 
 namespace
 {
@@ -75,6 +77,58 @@ int main()
                 message.find("settings.ini") != std::string::npos;
         }
         require(missing_scene, "Missing selected scene must name the asset and settings file");
+
+        const auto preset_path = scratch.path / "assets/scenes/scene_7.ini";
+        require(!vr::load_scene_defaults(preset_path).camera, "Missing scene preset must preserve automatic framing");
+        write_file(preset_path, "camera_position = 25, 6, -6\ncamera_angles = -90, -5\n"
+            "directional_light_angles = 45, 50\n");
+        const auto preset = vr::load_scene_defaults(preset_path);
+        require(preset.camera && preset.directional_light_angles, "Scene preset was not loaded");
+        vr::Scene scene;
+        scene.apply_defaults(preset);
+        const auto expected_camera = scene.camera_frame().camera;
+        const auto expected_light = scene.directional_light();
+        require(std::abs(expected_camera.position[0] - 25.0f) < 0.0001f &&
+            std::abs(expected_camera.yaw_radians + 1.57079633f) < 0.0001f &&
+            std::abs(expected_camera.pitch_radians + 0.08726646f) < 0.0001f,
+            "Scene camera preset/degree conversion failed");
+        require(std::abs(expected_light.direction_to_light[0] - 0.45451948f) < 0.0001f &&
+            std::abs(expected_light.direction_to_light[1] - 0.76604444f) < 0.0001f &&
+            std::abs(expected_light.direction_to_light[2] - 0.45451948f) < 0.0001f,
+            "Scene light azimuth/elevation conversion failed");
+        vr::InputState move;
+        move.forward = move.light_right = true;
+        move.delta_seconds = 0.1f;
+        scene.update(move);
+        require(scene.camera_frame().camera.position[0] < expected_camera.position[0],
+            "Preset camera forward axis is incorrect");
+        vr::InputState reset;
+        reset.reset_camera = reset.reset_light = true;
+        scene.update(reset);
+        const auto restored = scene.camera_frame().camera;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            require(std::abs(restored.position[axis] - expected_camera.position[axis]) < 0.0001f,
+                "R did not restore scene camera position");
+            require(std::abs(scene.directional_light().direction_to_light[axis] -
+                expected_light.direction_to_light[axis]) < 0.0001f, "Home did not restore scene light");
+        }
+        require(restored.yaw_radians == expected_camera.yaw_radians &&
+            restored.pitch_radians == expected_camera.pitch_radians, "R did not restore scene camera orientation");
+        require(!scene.point_light().enabled && !scene.spot_light().enabled,
+            "Scene defaults must keep local lights disabled");
+        for (const auto* invalid : {"camera_position = 1 2 3", "camera_angles = 0 0",
+                 "camera_position = 1 2\ncamera_angles = 0 0", "camera_angles = 0 90",
+                 "directional_light_angles = 0 90", "directional_light_angles = 0 30 extra",
+                 "directional_light_angles = 0 30\ndirectional_light_angles = 0 40", "unknown = 1"})
+        {
+            write_file(preset_path, invalid);
+            bool rejected = false;
+            try { (void)vr::load_scene_defaults(preset_path); }
+            catch (const std::runtime_error& error)
+            { rejected = std::string(error.what()).find("scene_7.ini") != std::string::npos; }
+            require(rejected, "Invalid scene defaults must name the settings file");
+        }
         std::cout << "Startup settings checks passed.\n";
         return 0;
     }

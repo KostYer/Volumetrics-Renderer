@@ -20,7 +20,7 @@ void Renderer::create_scene_mesh_resources()
         throw std::runtime_error("Cannot resolve executable path for the scene asset.");
     executable.resize(length);
     const auto path = resolve_startup_scene(std::filesystem::path(executable).parent_path());
-    const ImportedScene imported = load_glb_scene(path);
+    ImportedScene imported = load_glb_scene(path);
     std::memcpy(scene_bounds_min_, imported.bounds_min, sizeof(scene_bounds_min_));
     std::memcpy(scene_bounds_max_, imported.bounds_max, sizeof(scene_bounds_max_));
     if (imported.meshes.size() > (std::numeric_limits<UINT>::max)())
@@ -30,6 +30,10 @@ void Renderer::create_scene_mesh_resources()
         scene_meshes_.push_back(upload_mesh_geometry(mesh.geometry));
     scene_.set_imported_geometry(imported,
         static_cast<float>(current_width_) / static_cast<float>(current_height_));
+    auto defaults_path = path;
+    defaults_path.replace_extension(".ini");
+    scene_.apply_defaults(load_scene_defaults(defaults_path));
+    pending_images_ = std::move(imported.images);
 }
 
 void Renderer::create_scene_draw_items()
@@ -48,6 +52,7 @@ void Renderer::create_scene_texture_resources()
     create_srv_heap();
     add_desaturate_texture();
     create_shadow_resources();
+    create_material_textures();
 }
 
 void Renderer::create_scene_constant_buffers()
@@ -59,7 +64,7 @@ void Renderer::create_scene_constant_buffers()
 MeshGeometry Renderer::upload_mesh_geometry(const MeshData& data)
 {
     const Vertex* vertices = data.vertices.data();
-    const std::uint16_t* indices = data.indices.data();
+    const std::uint32_t* indices = data.indices.data();
     const std::size_t vertex_count = data.vertices.size();
     const std::size_t index_count = data.indices.size();
     if (vertex_count == 0 || index_count == 0)
@@ -67,11 +72,11 @@ MeshGeometry Renderer::upload_mesh_geometry(const MeshData& data)
         throw std::invalid_argument("Cannot upload an empty mesh.");
     }
     if (vertex_count > (std::numeric_limits<UINT>::max)() / sizeof(Vertex) ||
-        index_count > (std::numeric_limits<UINT>::max)() / sizeof(std::uint16_t))
+        index_count > (std::numeric_limits<UINT>::max)() / sizeof(std::uint32_t))
     {
         throw std::length_error("Mesh exceeds D3D12 buffer-view size limits.");
     }
-    for (std::uint16_t index : data.indices)
+    for (std::uint32_t index : data.indices)
     {
         if (index >= vertex_count)
         {
@@ -79,7 +84,7 @@ MeshGeometry Renderer::upload_mesh_geometry(const MeshData& data)
         }
     }
     const UINT64 vertex_bytes = static_cast<UINT64>(vertex_count * sizeof(Vertex));
-    const UINT64 index_bytes = static_cast<UINT64>(index_count * sizeof(std::uint16_t));
+    const UINT64 index_bytes = static_cast<UINT64>(index_count * sizeof(std::uint32_t));
 
     MeshGeometry mesh{};
 
@@ -171,7 +176,7 @@ MeshGeometry Renderer::upload_mesh_geometry(const MeshData& data)
 
     mesh.index_buffer_view.BufferLocation = mesh.index_buffer->GetGPUVirtualAddress();
     mesh.index_buffer_view.SizeInBytes = static_cast<UINT>(index_bytes);
-    mesh.index_buffer_view.Format = DXGI_FORMAT_R16_UINT;
+    mesh.index_buffer_view.Format = DXGI_FORMAT_R32_UINT;
     mesh.index_count = static_cast<UINT>(index_count);
 
     throw_if_failed(
@@ -222,7 +227,8 @@ void Renderer::add_desaturate_texture()
 void Renderer::create_srv_heap()
 {
     D3D12_DESCRIPTOR_HEAP_DESC srv_heap_desc{};
-    srv_heap_desc.NumDescriptors = 2;
+    // Scene color, shadow depth, white fallback, then imported base-color images.
+    srv_heap_desc.NumDescriptors = static_cast<UINT>(3 + pending_images_.size());
     srv_heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     srv_heap_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 

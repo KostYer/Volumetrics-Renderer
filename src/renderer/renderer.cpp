@@ -221,8 +221,8 @@ void Renderer::render(const InputState& input)
     command_list_->RSSetScissorRects(1, &scissor_rect_);
     command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     command_list_->SetGraphicsRootConstantBufferView(1,current_frame_resources().frame_constant_buffer->GetGPUVirtualAddress());
-    ID3D12DescriptorHeap* scene_heaps[] = {srv_heap_.Get()};
-    command_list_->SetDescriptorHeaps(1, scene_heaps);
+    ID3D12DescriptorHeap* scene_heaps[] = {srv_heap_.Get(), material_sampler_heap_.Get()};
+    command_list_->SetDescriptorHeaps(2, scene_heaps);
     auto shadow_srv = srv_heap_->GetGPUDescriptorHandleForHeapStart();
     shadow_srv.ptr += device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     command_list_->SetGraphicsRootDescriptorTable(2, shadow_srv);
@@ -238,6 +238,11 @@ void Renderer::render(const InputState& input)
             0,
             draw_constant_base +
                 (static_cast<D3D12_GPU_VIRTUAL_ADDRESS>(draw_item.draw_constant_index) * draw_constant_stride));
+        bind_material(draw_item.draw_constant_index);
+        const auto& object = scene_.objects().at(draw_item.draw_constant_index);
+        const auto& material = scene_.materials().at(object.material_index);
+        command_list_->SetPipelineState(material.double_sided
+            ? no_cull_pipeline_state_.Get() : current_pipeline_state());
         command_list_->DrawIndexedInstanced(mesh.index_count, 1, 0, 0, 0);
     }
 
@@ -252,8 +257,8 @@ void Renderer::render(const InputState& input)
         command_list_->OMSetRenderTargets(1, &render_target_view, FALSE, nullptr);
 
         // The mesh pass already bound the shared root signature.
-        ID3D12DescriptorHeap* shader_visible_heaps[] = {srv_heap_.Get()};
-        command_list_->SetDescriptorHeaps(1, shader_visible_heaps);
+        ID3D12DescriptorHeap* shader_visible_heaps[] = {srv_heap_.Get(), material_sampler_heap_.Get()};
+        command_list_->SetDescriptorHeaps(2, shader_visible_heaps);
         command_list_->SetPipelineState(fullscreen_pipeline_state_.Get());
 
         // Root parameter 2 supplies the texture at shader register t0.

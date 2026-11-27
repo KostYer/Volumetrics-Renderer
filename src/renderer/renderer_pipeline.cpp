@@ -65,9 +65,11 @@ D3D12_DEPTH_STENCIL_DESC enabled_depth_stencil_state()
     return depth_stencil;
 }
 
-constexpr std::array<D3D12_INPUT_ELEMENT_DESC, 3> vertex_input_layout()
+constexpr std::array<D3D12_INPUT_ELEMENT_DESC, 4> vertex_input_layout()
 {
     return {{
+        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, uv),
+            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
         {
             "POSITION",
             0,
@@ -105,6 +107,7 @@ void Renderer::create_lit_mesh_pipeline()
 
     const ComPtr<ID3DBlob> vertex_shader = compile_shader(shader_source, "vertex_main", "vs_5_0");
     const ComPtr<ID3DBlob> pixel_shader = compile_shader(shader_source, "pixel_main", "ps_5_0");
+    const ComPtr<ID3DBlob> shadow_pixel_shader = compile_shader(shader_source, "shadow_pixel", "ps_5_0");
 
     // Compile the post-process shaders used by the fullscreen PSO below.
     const ComPtr<ID3DBlob> fullscreen_vertex_shader = compile_shader(
@@ -114,7 +117,7 @@ void Renderer::create_lit_mesh_pipeline()
 
   
     
-    // Meshes bind shadow depth at t0; fullscreen passes bind scene color or shadow depth.
+    // t0: shadow depth/fullscreen source. t1: the current material's base-color image.
     D3D12_DESCRIPTOR_RANGE srv_range{};
     srv_range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     srv_range.NumDescriptors = 1;
@@ -122,7 +125,14 @@ void Renderer::create_lit_mesh_pipeline()
     srv_range.RegisterSpace = 0;
     srv_range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-    D3D12_ROOT_PARAMETER root_parameters[3]{};
+    D3D12_DESCRIPTOR_RANGE material_range = srv_range;
+    material_range.BaseShaderRegister = 1;
+    D3D12_DESCRIPTOR_RANGE sampler_range{};
+    sampler_range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER;
+    sampler_range.NumDescriptors = 1;
+    sampler_range.BaseShaderRegister = 2;
+    sampler_range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+    D3D12_ROOT_PARAMETER root_parameters[5]{};
     root_parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     root_parameters[0].Descriptor.ShaderRegister = 0;
     root_parameters[0].Descriptor.RegisterSpace = 0;
@@ -135,6 +145,10 @@ void Renderer::create_lit_mesh_pipeline()
     root_parameters[2].DescriptorTable.NumDescriptorRanges = 1;
     root_parameters[2].DescriptorTable.pDescriptorRanges = &srv_range;
     root_parameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    root_parameters[3] = root_parameters[2];
+    root_parameters[3].DescriptorTable.pDescriptorRanges = &material_range;
+    root_parameters[4] = root_parameters[2];
+    root_parameters[4].DescriptorTable.pDescriptorRanges = &sampler_range;
 
     D3D12_STATIC_SAMPLER_DESC sampler_desc{};
     sampler_desc.Filter = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
@@ -154,8 +168,12 @@ void Renderer::create_lit_mesh_pipeline()
     D3D12_ROOT_SIGNATURE_DESC root_signature_desc{};
     root_signature_desc.NumParameters = static_cast<UINT>(sizeof(root_parameters) / sizeof(root_parameters[0]));
     root_signature_desc.pParameters = root_parameters;
-    root_signature_desc.NumStaticSamplers = 1;
-    root_signature_desc.pStaticSamplers = &sampler_desc;
+    D3D12_STATIC_SAMPLER_DESC static_samplers[]{sampler_desc, sampler_desc};
+    static_samplers[1].ShaderRegister = 0;
+    static_samplers[1].Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
+    static_samplers[1].ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+    root_signature_desc.NumStaticSamplers = 2;
+    root_signature_desc.pStaticSamplers = static_samplers;
     root_signature_desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
     ComPtr<ID3DBlob> serialized_root_signature;
@@ -186,7 +204,7 @@ void Renderer::create_lit_mesh_pipeline()
             IID_PPV_ARGS(&root_signature_)),
         "Failed to create root signature.");
 
-    constexpr std::array<D3D12_INPUT_ELEMENT_DESC, 3> input_elements = vertex_input_layout();
+    constexpr auto input_elements = vertex_input_layout();
 
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline_desc{};
     pipeline_desc.pRootSignature = root_signature_.Get();
@@ -215,9 +233,9 @@ void Renderer::create_lit_mesh_pipeline()
         device_->CreateGraphicsPipelineState(&pipeline_desc, IID_PPV_ARGS(&no_cull_pipeline_state_)),
         "Failed to create no-cull graphics pipeline state.");
 
-    // The same vertex transform writes light-space depth with no pixel shader/color target.
+    // Reuse the vertex transform; a depth-only pixel shader preserves MASK silhouettes.
     D3D12_GRAPHICS_PIPELINE_STATE_DESC shadow_desc = pipeline_desc;
-    shadow_desc.PS = {};
+    shadow_desc.PS = {shadow_pixel_shader->GetBufferPointer(), shadow_pixel_shader->GetBufferSize()};
     shadow_desc.NumRenderTargets = 0;
     shadow_desc.RTVFormats[0] = DXGI_FORMAT_UNKNOWN;
     // Include both sides of the authored plane, independently of the camera culling toggle.

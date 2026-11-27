@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <cstdint>
 
 namespace vr
 {
@@ -9,5 +10,10 @@ struct Material
 {
     std::string name;
     float base_color[4] = {1, 1, 1, 1}; // Linear RGB and alpha.
+    int base_color_image = -1; // Index in ImportedScene::images; -1 uses white.
+    bool double_sided = false;
+    float alpha_cutoff = -1.0f; // Negative = opaque; otherwise glTF MASK.
+    std::uint32_t wrap_u = 10497; // glTF REPEAT (CLAMP_TO_EDGE=33071, MIRRORED_REPEAT=33648).
+    std::uint32_t wrap_v = 10497;
 };
 }

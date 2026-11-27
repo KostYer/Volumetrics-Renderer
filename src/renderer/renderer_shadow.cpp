@@ -61,6 +61,8 @@ void Renderer::render_shadow_depth()
     command_list_->RSSetScissorRects(1, &scissor);
     command_list_->SetGraphicsRootSignature(root_signature_.Get());
     command_list_->SetPipelineState(shadow_pipeline_state_.Get());
+    ID3D12DescriptorHeap* heaps[] = {srv_heap_.Get(), material_sampler_heap_.Get()};
+    command_list_->SetDescriptorHeaps(2, heaps);
     command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     command_list_->SetGraphicsRootConstantBufferView(1,current_frame_resources().frame_constant_buffer->GetGPUVirtualAddress() + frame_constant_stride);
         
@@ -71,6 +73,7 @@ void Renderer::render_shadow_depth()
         command_list_->IASetIndexBuffer(&item.mesh->index_buffer_view);
         command_list_->SetGraphicsRootConstantBufferView(0,
             draw_base + D3D12_GPU_VIRTUAL_ADDRESS(item.draw_constant_index) * draw_constant_stride);
+        bind_material(item.draw_constant_index);
         command_list_->DrawIndexedInstanced(item.mesh->index_count, 1, 0, 0, 0);
     }
     command_list_->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
@@ -92,8 +95,8 @@ void Renderer::draw_shadow_preview(D3D12_CPU_DESCRIPTOR_HANDLE target)
     command_list_->RSSetScissorRects(1, &scissor_rect_);
     command_list_->SetGraphicsRootSignature(root_signature_.Get());
     command_list_->SetPipelineState(shadow_preview_pipeline_state_.Get());
-    ID3D12DescriptorHeap* heaps[] = {srv_heap_.Get()};
-    command_list_->SetDescriptorHeaps(1, heaps);
+    ID3D12DescriptorHeap* heaps[] = {srv_heap_.Get(), material_sampler_heap_.Get()};
+    command_list_->SetDescriptorHeaps(2, heaps);
     auto srv = srv_heap_->GetGPUDescriptorHandleForHeapStart();
     srv.ptr += device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     command_list_->SetGraphicsRootDescriptorTable(2, srv);

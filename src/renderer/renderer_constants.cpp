@@ -13,7 +13,7 @@ void Renderer::update_draw_constants()
     {
         const SceneObject& object = scene_.objects()[index];
         const Material& material = scene_.materials().at(object.material_index);
-        write_draw_constants(static_cast<UINT>(index), object.transform, material.base_color);
+        write_draw_constants(static_cast<UINT>(index), object.transform, material);
     }
 }
 
@@ -57,13 +57,15 @@ FrameShaderConstants Renderer::make_frame_shader_constants(const CameraFrame& fr
     return constants;
 }
 
-DrawConstants Renderer::make_draw_constants(const ObjectTransform& object,  const float (&color_tint)[4]) const
+DrawConstants Renderer::make_draw_constants(const ObjectTransform& object, const Material& material) const
 {
     const Mat4 model = make_model_matrix(object);
 
     DrawConstants constants{};
     std::memcpy(constants.model, model.m, sizeof(constants.model));
-    std::memcpy(constants.color_tint, color_tint, sizeof(constants.color_tint));
+    std::memcpy(constants.color_tint, material.base_color, sizeof(constants.color_tint));
+    constants.material_params[0] = material.alpha_cutoff;
+    constants.material_params[1] = material.double_sided ? 1.0f : 0.0f;
     return constants;
 }
 
@@ -82,9 +84,9 @@ void Renderer::write_frame_constants(const CameraFrame& frame)
 void Renderer::write_draw_constants(
     UINT draw_index,
     const ObjectTransform& object,
-    const float (&color_tint)[4])
+    const Material& material)
 {
-    const DrawConstants constants = make_draw_constants(object, color_tint);
+    const DrawConstants constants = make_draw_constants(object, material);
        
     std::memcpy(
         current_frame_resources().draw_constants + (static_cast<std::size_t>(draw_index) * draw_constant_stride),

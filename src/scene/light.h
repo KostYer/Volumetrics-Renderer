@@ -5,7 +5,7 @@ namespace vr
 struct DirectionalLight
 {
     // World-space direction from the surface toward the source.
-    float direction_to_light[3] = {0.421f, 0.737f, -0.527f};
+    float direction_to_light[3] = {0.421f, 0.f, -0.527f};
     float color[3] = {0.72f, 0.68f, 0.58f};
     float intensity = 1.0f; // Relative multiplier, not a calibrated physical unit.
 };
@@ -16,7 +16,7 @@ struct PointLight
     float color[3] = {1.0f, 0.8f, 0.55f};
     // Relative strength before distance attenuation; not calibrated physical units.
     float intensity = 8.0f;
-    bool enabled = true;
+    bool enabled = false;
 };
 
 struct SpotLight
@@ -29,6 +29,6 @@ struct SpotLight
     // Half-angles measured from the beam axis; require 0 <= inner < outer < 90.
     float inner_angle_degrees = 20.0f;
     float outer_angle_degrees = 35.0f;
-    bool enabled = true;
+    bool enabled = false;
 };
 }

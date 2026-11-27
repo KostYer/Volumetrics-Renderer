@@ -11,6 +11,7 @@
 namespace vr
 {
 struct ImportedScene;
+struct SceneDefaults;
 
 struct SceneObject
 {
@@ -23,6 +24,7 @@ class Scene
 {
 public:
     void set_imported_geometry(const ImportedScene& imported, float aspect_ratio);
+    void apply_defaults(const SceneDefaults& defaults);
     void update(const InputState& input);
     const std::vector<SceneObject>& objects() const { return objects_; }
     const std::vector<Material>& materials() const { return materials_; }
@@ -37,6 +39,7 @@ private:
     void update_camera_from_input(const InputState& input);
     void update_light_from_input(const InputState& input);
     DirectionalLight directional_light_{};
+    DirectionalLight default_directional_light_{};
     PointLight point_light_{};
     bool was_point_light_key_down_ = false;
     SpotLight spot_light_{};
@@ -45,6 +48,8 @@ private:
     std::vector<SceneObject> objects_;
     std::vector<Material> materials_;
     float reset_camera_position_[3] = {0.0f, 0.0f, -0.35f};
+    float reset_camera_yaw_radians_ = 0.0f;
+    float reset_camera_pitch_radians_ = 0.0f;
     float camera_position_[3] = {0.0f, 0.0f, -0.35f};
     float camera_yaw_radians_ = 0.0f;
     float camera_pitch_radians_ = 0.0f;
