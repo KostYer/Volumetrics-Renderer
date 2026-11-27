@@ -25,8 +25,22 @@ int main()
         renderer.render({});
         const auto initial_color = renderer.read_scene_color();
         const auto initial_camera_depth = renderer.read_camera_depth();
-        if (initial_color != renderer.read_presented_color())
-            throw std::runtime_error("Normal fullscreen output differs from scene color.");
+        const auto initial_display = renderer.read_presented_color();
+        const auto unorm_byte = [](float value)
+        {
+            return std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f);
+        };
+        const auto verify_copy = [&](const std::vector<float>& source,
+                                     const std::vector<std::uint8_t>& output)
+        {
+            if (source.size() != output.size())
+                throw std::runtime_error("Scene and output dimensions disagree.");
+            for (std::size_t channel = 0; channel < source.size(); ++channel)
+                if (!std::isfinite(source[channel]) ||
+                    std::abs(int(output[channel]) - unorm_byte(source[channel])) > 1)
+                    throw std::runtime_error("Fullscreen output differs from clamped HDR scene color.");
+        };
+        verify_copy(initial_color, initial_display);
         std::size_t camera_covered = 0;
         for (float depth : initial_camera_depth)
         {
@@ -45,7 +59,7 @@ int main()
             for (std::size_t pixel = 0; pixel < pixels.size(); pixel += 4)
                 file.write(reinterpret_cast<const char*>(pixels.data() + pixel), 3);
         };
-        export_color("scene-color.ppm", initial_color);
+        export_color("scene-color.ppm", initial_display);
         vr::InputState desaturate;
         desaturate.desaturation_key = true;
         renderer.render(desaturate);
@@ -54,7 +68,7 @@ int main()
             throw std::runtime_error("Desaturation modified the source scene color/depth.");
         for (std::size_t pixel = 0; pixel < grayscale.size(); pixel += 4)
         {
-            const auto expected = std::lround(initial_color[pixel] * 0.2126f +
+            const auto expected = unorm_byte(initial_color[pixel] * 0.2126f +
                 initial_color[pixel + 1] * 0.7152f + initial_color[pixel + 2] * 0.0722f);
             if (grayscale[pixel] != grayscale[pixel + 1] || grayscale[pixel] != grayscale[pixel + 2] ||
                 std::abs(int(grayscale[pixel]) - expected) > 1)
@@ -83,9 +97,99 @@ int main()
             throw std::runtime_error("Held J changed the output mode.");
         renderer.render({});
         renderer.render(camera_preview);
-        if (renderer.read_presented_color() != initial_color)
+        if (renderer.read_presented_color() != initial_display)
             throw std::runtime_error("Leaving camera depth preview did not restore scene color.");
         renderer.render({});
+        // Preserve real over-range lighting in the scene target until final display output.
+        vr::InputState brighter;
+        brighter.delta_seconds = 0.1f;
+        brighter.light_brighter = true;
+        for (int frame = 0; frame < 31; ++frame) renderer.render(brighter);
+        const auto bright_color = renderer.read_scene_color();
+        const auto bright_display = renderer.read_presented_color();
+        verify_copy(bright_color, bright_display);
+        std::size_t over_range = 0, brightest_channel = 0;
+        float brightest = 0;
+        for (std::size_t channel = 0; channel < bright_color.size(); ++channel)
+        {
+            if (channel % 4 == 3) continue;
+            if (bright_color[channel] > 1.0f) ++over_range;
+            if (bright_color[channel] > brightest)
+            {
+                brightest = bright_color[channel];
+                brightest_channel = channel;
+            }
+        }
+        if (over_range == 0)
+            throw std::runtime_error("Bright scene must retain RGB values above one in the HDR target.");
+        const auto bright_pixel = brightest_channel - brightest_channel % 4;
+        std::cout << "HDR scene: " << over_range << " RGB channels above 1; brightest pixel RGB=("
+            << bright_color[bright_pixel] << ',' << bright_color[bright_pixel + 1] << ','
+            << bright_color[bright_pixel + 2] << "), display RGB=("
+            << int(bright_display[bright_pixel]) << ',' << int(bright_display[bright_pixel + 1]) << ','
+            << int(bright_display[bright_pixel + 2]) << ").\n";
+        export_color("hdr-bright-output.ppm", bright_display);
+        const auto verify_hdr_overlay = [&](const std::vector<float>& source,
+                                             const std::vector<std::uint8_t>& output)
+        {
+            if (source.size() != output.size())
+                throw std::runtime_error("HDR diagnostic dimensions disagree.");
+            std::size_t marked = 0;
+            for (std::size_t pixel = 0; pixel < source.size(); pixel += 4)
+            {
+                const bool above_range = std::max({source[pixel], source[pixel + 1], source[pixel + 2]}) > 1.0f;
+                if (above_range) ++marked;
+                for (unsigned channel = 0; channel < 4; ++channel)
+                {
+                    const auto expected = above_range && channel < 3
+                        ? (channel == 1 ? 0L : 255L) : unorm_byte(source[pixel + channel]);
+                    if (std::abs(int(output[pixel + channel]) - expected) > 1)
+                        throw std::runtime_error("HDR diagnostic output disagrees with the source RGB range.");
+                }
+            }
+            return marked;
+        };
+        vr::InputState hdr_toggle;
+        hdr_toggle.hdr_debug_key = true;
+        renderer.render(hdr_toggle);
+        const auto bright_overlay = renderer.read_presented_color();
+        const auto bright_marked = verify_hdr_overlay(bright_color, bright_overlay);
+        if (renderer.read_scene_color() != bright_color || renderer.read_camera_depth() != initial_camera_depth)
+            throw std::runtime_error("HDR diagnostic altered scene color/depth.");
+        export_color("hdr-highlight.ppm", bright_overlay);
+        renderer.render(hdr_toggle); // Held K must not toggle repeatedly.
+        if (renderer.read_presented_color() != bright_overlay)
+            throw std::runtime_error("Held K changed the diagnostic mode.");
+        vr::InputState dimmer;
+        dimmer.delta_seconds = 0.1f;
+        dimmer.light_dimmer = true;
+        for (int frame = 0; frame < 41; ++frame) renderer.render(dimmer);
+        const auto dim_marked = verify_hdr_overlay(renderer.read_scene_color(), renderer.read_presented_color());
+        if (dim_marked >= bright_marked)
+            throw std::runtime_error("Reducing directional intensity did not reduce HDR highlight coverage.");
+        for (int frame = 0; frame < 41; ++frame) renderer.render(brighter);
+        renderer.render(hdr_toggle); // Re-press K to restore the normal output.
+        if (renderer.read_presented_color() != bright_display)
+            throw std::runtime_error("Disabling HDR diagnostic did not restore normal output.");
+        std::cout << "HDR diagnostic: " << bright_marked << " highlighted pixels at intensity4, "
+            << dim_marked << " at intensity0; source preservation and K hold/re-press passed.\n";
+        renderer.render(desaturate);
+        const auto bright_gray = renderer.read_presented_color();
+        for (std::size_t pixel = 0; pixel < bright_gray.size(); pixel += 4)
+        {
+            const auto expected = unorm_byte(bright_color[pixel] * 0.2126f +
+                bright_color[pixel + 1] * 0.7152f + bright_color[pixel + 2] * 0.0722f);
+            if (std::abs(int(bright_gray[pixel]) - expected) > 1 ||
+                bright_gray[pixel] != bright_gray[pixel + 1] || bright_gray[pixel] != bright_gray[pixel + 2])
+                throw std::runtime_error("Desaturation clamped HDR inputs before computing grayscale.");
+        }
+        renderer.render({});
+        renderer.render(desaturate);
+        vr::InputState reset_light;
+        reset_light.reset_light = true;
+        renderer.render(reset_light);
+        if (renderer.read_scene_color() != initial_color)
+            throw std::runtime_error("Light reset did not restore the original HDR scene color.");
         const auto initial_depth = renderer.read_shadow_depth();
         std::size_t covered = 0, clear = 0;
         for (float depth : initial_depth)
@@ -145,6 +249,7 @@ int main()
             input.spot_light_key = step % 8 >= 4 && step % 8 < 6;
             input.shadow_preview_key = step % 8 < 2;
             input.camera_depth_preview_key = step % 8 >= 4 && step % 8 < 6;
+            input.hdr_debug_key = step % 8 < 2;
             renderer.render(input);
         }
         renderer.resize(0, 0);
@@ -189,6 +294,7 @@ int main()
         renderer.render({});
         renderer.render(toggle); // Disable after sampling the replacement scene texture.
         for (int frame = 0; frame < 4; ++frame) renderer.render({});
+        verify_copy(renderer.read_scene_color(), renderer.read_presented_color());
         std::cout << "Initialization, runtime shaders, draws, minimize/restore and resize passed.\n";
         std::cout << "Debug-layer validation: " << (renderer.validate_debug_layer() ? "passed" : "unavailable") << '\n';
     }

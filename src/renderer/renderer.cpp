@@ -178,6 +178,9 @@ void Renderer::render(const InputState& input)
     if (input.camera_depth_preview_key && !was_camera_depth_preview_key_down_)
         camera_depth_preview_enabled_ = !camera_depth_preview_enabled_;
     was_camera_depth_preview_key_down_ = input.camera_depth_preview_key;
+    if (input.hdr_debug_key && !was_hdr_debug_key_down_)
+        hdr_debug_enabled_ = !hdr_debug_enabled_;
+    was_hdr_debug_key_down_ = input.hdr_debug_key;
     const bool desaturate = scene_.desaturation_enabled();
 
     throw_if_failed(
@@ -266,6 +269,7 @@ void Renderer::render(const InputState& input)
     camera_depth_srv.ptr += 2 * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     command_list_->SetGraphicsRootDescriptorTable(2, color_srv); // t0: scene color
     command_list_->SetGraphicsRootDescriptorTable(5, camera_depth_srv); // t2: camera depth
+    command_list_->SetGraphicsRoot32BitConstant(6, hdr_debug_enabled_ ? 1u : 0u, 0); // b2
     command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     command_list_->DrawInstanced(3, 1, 0, 0);
 

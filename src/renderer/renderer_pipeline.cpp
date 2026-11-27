@@ -113,7 +113,7 @@ void Renderer::create_lit_mesh_pipeline()
     const ComPtr<ID3DBlob> fullscreen_vertex_shader = compile_shader(
         fullscreen_shader_source, "fullscreen_vertex", "vs_5_0");
     const ComPtr<ID3DBlob> desaturate_pixel_shader = compile_shader(
-        desaturate_shader_source, "desaturate_pixel", "ps_5_0");
+        scene_output_shader_source, "desaturate_pixel", "ps_5_0");
 
   
     
@@ -134,7 +134,7 @@ void Renderer::create_lit_mesh_pipeline()
     sampler_range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
     D3D12_DESCRIPTOR_RANGE camera_depth_range = srv_range;
     camera_depth_range.BaseShaderRegister = 2;
-    D3D12_ROOT_PARAMETER root_parameters[6]{};
+    D3D12_ROOT_PARAMETER root_parameters[7]{};
     root_parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     root_parameters[0].Descriptor.ShaderRegister = 0;
     root_parameters[0].Descriptor.RegisterSpace = 0;
@@ -153,6 +153,10 @@ void Renderer::create_lit_mesh_pipeline()
     root_parameters[4].DescriptorTable.pDescriptorRanges = &sampler_range;
     root_parameters[5] = root_parameters[2];
     root_parameters[5].DescriptorTable.pDescriptorRanges = &camera_depth_range;
+    root_parameters[6].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    root_parameters[6].Constants.ShaderRegister = 2;
+    root_parameters[6].Constants.Num32BitValues = 1;
+    root_parameters[6].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
     D3D12_STATIC_SAMPLER_DESC sampler_desc{};
     sampler_desc.Filter = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
@@ -270,11 +274,11 @@ void Renderer::create_lit_mesh_pipeline()
     throw_if_failed(
         device_->CreateGraphicsPipelineState(&fullscreen_desc, IID_PPV_ARGS(&fullscreen_pipeline_state_)),
         "Failed to create fullscreen graphics pipeline state.");
-    const auto copy_shader = compile_shader(desaturate_shader_source, "copy_pixel", "ps_5_0");
+    const auto copy_shader = compile_shader(scene_output_shader_source, "copy_pixel", "ps_5_0");
     fullscreen_desc.PS = {copy_shader->GetBufferPointer(), copy_shader->GetBufferSize()};
     throw_if_failed(device_->CreateGraphicsPipelineState(&fullscreen_desc, IID_PPV_ARGS(&copy_pipeline_state_)),
         "Failed to create scene copy pipeline.");
-    const auto camera_depth_shader = compile_shader(desaturate_shader_source, "camera_depth_preview", "ps_5_0");
+    const auto camera_depth_shader = compile_shader(scene_output_shader_source, "camera_depth_preview", "ps_5_0");
     fullscreen_desc.PS = {camera_depth_shader->GetBufferPointer(), camera_depth_shader->GetBufferSize()};
     throw_if_failed(device_->CreateGraphicsPipelineState(&fullscreen_desc, IID_PPV_ARGS(&camera_depth_preview_pipeline_state_)),
         "Failed to create camera depth preview pipeline.");

@@ -28,12 +28,15 @@ public:
     // Diagnostic readback; waits for the GPU. Not used by the interactive render loop.
     std::vector<float> read_shadow_depth();
     std::vector<float> read_camera_depth();
-    std::vector<std::uint8_t> read_scene_color();
+    // RGBA floats decoded from the scene target; values above 1 are preserved.
+    std::vector<float> read_scene_color();
     std::vector<std::uint8_t> read_presented_color();
 
 private:
     std::vector<std::uint8_t> read_texture(ID3D12Resource* texture, D3D12_RESOURCE_STATES state);
     UINT last_presented_buffer_ = 0;
+    bool hdr_debug_enabled_ = false;
+    bool was_hdr_debug_key_down_ = false;
     bool camera_depth_preview_enabled_ = false;
     bool was_camera_depth_preview_key_down_ = false;
     ComPtr<ID3D12PipelineState> copy_pipeline_state_;

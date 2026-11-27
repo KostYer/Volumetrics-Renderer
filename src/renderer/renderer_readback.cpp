@@ -1,6 +1,8 @@
 #include "renderer/renderer.h"
 #include "renderer/dx12_helpers.h"
 #include <cstring>
+#include <DirectXPackedVector.h>
+#include <stdexcept>
 
 namespace vr
 {
@@ -24,9 +26,17 @@ std::vector<float> Renderer::read_camera_depth()
     return depth_values(read_texture(depth_stencil_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE));
 }
 
-std::vector<std::uint8_t> Renderer::read_scene_color()
+std::vector<float> Renderer::read_scene_color()
 {
-    return read_texture(scene_color_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    const auto bytes = read_texture(scene_color_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    std::vector<float> channels(bytes.size() / sizeof(std::uint16_t));
+    for (std::size_t channel = 0; channel < channels.size(); ++channel)
+    {
+        std::uint16_t half = 0;
+        std::memcpy(&half, bytes.data() + channel * sizeof(half), sizeof(half));
+        channels[channel] = DirectX::PackedVector::XMConvertHalfToFloat(half);
+    }
+    return channels;
 }
 
 std::vector<std::uint8_t> Renderer::read_presented_color()
@@ -77,8 +87,15 @@ std::vector<std::uint8_t> Renderer::read_texture(ID3D12Resource* texture, D3D12_
     void* bytes = nullptr;
     const D3D12_RANGE range{0, SIZE_T(byte_count)};
     throw_if_failed(readback->Map(0, &range, &bytes), "Failed to map depth readback.");
-    // Current diagnostic resources are R32 depth or RGBA8 color: four bytes per pixel.
-    const auto row_bytes = std::size_t(desc.Width) * 4;
+    UINT bytes_per_pixel = 0;
+    switch (desc.Format)
+    {
+    case DXGI_FORMAT_R16G16B16A16_FLOAT: bytes_per_pixel = 8; break;
+    case DXGI_FORMAT_R32_TYPELESS:
+    case DXGI_FORMAT_R8G8B8A8_UNORM: bytes_per_pixel = 4; break;
+    default: throw std::runtime_error("Unsupported diagnostic texture format.");
+    }
+    const auto row_bytes = std::size_t(desc.Width) * bytes_per_pixel;
     std::vector<std::uint8_t> pixels(row_bytes * desc.Height);
     for (UINT row = 0; row < desc.Height; ++row)
         std::memcpy(pixels.data() + std::size_t(row) * row_bytes,
