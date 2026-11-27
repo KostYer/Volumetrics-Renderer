@@ -196,7 +196,7 @@ void Renderer::create_material_textures()
     pending_images_.shrink_to_fit();
     const UINT descriptor_size = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     auto srv = srv_heap_->GetCPUDescriptorHandleForHeapStart();
-    srv.ptr += 2 * descriptor_size;
+    srv.ptr += 3 * descriptor_size;
     for (const auto& texture : material_textures_)
     {
         D3D12_SHADER_RESOURCE_VIEW_DESC view{};
@@ -236,7 +236,7 @@ void Renderer::bind_material(UINT draw_index)
     const auto& material = scene_.materials().at(material_index);
     const auto image_index = material.base_color_image < 0 ? 0 : std::size_t(material.base_color_image) + 1;
     auto srv = srv_heap_->GetGPUDescriptorHandleForHeapStart();
-    srv.ptr += (2 + image_index) *
+    srv.ptr += (3 + image_index) *
         device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     command_list_->SetGraphicsRootDescriptorTable(3, srv);
     auto sampler = material_sampler_heap_->GetGPUDescriptorHandleForHeapStart();

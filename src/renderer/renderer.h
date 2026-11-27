@@ -27,8 +27,17 @@ public:
     bool validate_debug_layer();
     // Diagnostic readback; waits for the GPU. Not used by the interactive render loop.
     std::vector<float> read_shadow_depth();
+    std::vector<float> read_camera_depth();
+    std::vector<std::uint8_t> read_scene_color();
+    std::vector<std::uint8_t> read_presented_color();
 
 private:
+    std::vector<std::uint8_t> read_texture(ID3D12Resource* texture, D3D12_RESOURCE_STATES state);
+    UINT last_presented_buffer_ = 0;
+    bool camera_depth_preview_enabled_ = false;
+    bool was_camera_depth_preview_key_down_ = false;
+    ComPtr<ID3D12PipelineState> copy_pipeline_state_;
+    ComPtr<ID3D12PipelineState> camera_depth_preview_pipeline_state_;
     void create_shadow_resources();
     void render_shadow_depth();
     void draw_shadow_preview(D3D12_CPU_DESCRIPTOR_HANDLE target);
@@ -55,12 +64,12 @@ private:
     ComPtr<ID3D12Resource> upload_color_texture(const ImportedImage& image);
     void create_scene_constant_buffers();
     void create_gpu_synchronization_objects();
-    void add_desaturate_texture();
+    void create_scene_target_srvs();
     void create_srv_heap();
     void prepare_rtv_heap();
     void create_render_targets();
     void create_depth_stencil();
-    void create_desaturate_rt();
+    void create_scene_color_target();
     void create_command_recording_objects();
     void create_lit_mesh_pipeline();
     void update_viewport_and_scissor();
@@ -85,7 +94,7 @@ private:
     void wait_for_fence_value(std::uint64_t value_to_wait_for);
     D3D12_CPU_DESCRIPTOR_HANDLE current_render_target_view() const;
     D3D12_CPU_DESCRIPTOR_HANDLE current_depth_stencil_view() const;
-    D3D12_CPU_DESCRIPTOR_HANDLE get_current_full_screen_render_target_view() const;
+    D3D12_CPU_DESCRIPTOR_HANDLE scene_color_target_view() const;
     
     FrameResources& current_frame_resources();
     const FrameResources& current_frame_resources() const;
@@ -103,7 +112,7 @@ private:
     std::vector<ImportedImage> pending_images_;
     std::array<ComPtr<ID3D12Resource>, frame_count> render_targets_;
     ComPtr<ID3D12Resource> depth_stencil_;
-    ComPtr<ID3D12Resource> desaturate_rt_;
+    ComPtr<ID3D12Resource> scene_color_;
     std::array<FrameResources, frame_count> frame_resources_;
     ComPtr<ID3D12GraphicsCommandList> command_list_;
     ComPtr<ID3D12RootSignature> root_signature_;

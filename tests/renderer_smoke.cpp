@@ -23,6 +23,69 @@ int main()
         vr::Renderer renderer;
         renderer.initialize(window);
         renderer.render({});
+        const auto initial_color = renderer.read_scene_color();
+        const auto initial_camera_depth = renderer.read_camera_depth();
+        if (initial_color != renderer.read_presented_color())
+            throw std::runtime_error("Normal fullscreen output differs from scene color.");
+        std::size_t camera_covered = 0;
+        for (float depth : initial_camera_depth)
+        {
+            if (!std::isfinite(depth) || depth < 0 || depth > 1)
+                throw std::runtime_error("Invalid camera depth readback.");
+            if (depth < 1) ++camera_covered;
+        }
+        if (camera_covered < 1000)
+            throw std::runtime_error("Camera depth contains no substantial scene geometry.");
+        RECT client{};
+        GetClientRect(window, &client);
+        const auto export_color = [&](const char* path, const std::vector<std::uint8_t>& pixels)
+        {
+            std::ofstream file(path, std::ios::binary);
+            file << "P6\n" << client.right << ' ' << client.bottom << "\n255\n";
+            for (std::size_t pixel = 0; pixel < pixels.size(); pixel += 4)
+                file.write(reinterpret_cast<const char*>(pixels.data() + pixel), 3);
+        };
+        export_color("scene-color.ppm", initial_color);
+        vr::InputState desaturate;
+        desaturate.desaturation_key = true;
+        renderer.render(desaturate);
+        const auto grayscale = renderer.read_presented_color();
+        if (renderer.read_scene_color() != initial_color || renderer.read_camera_depth() != initial_camera_depth)
+            throw std::runtime_error("Desaturation modified the source scene color/depth.");
+        for (std::size_t pixel = 0; pixel < grayscale.size(); pixel += 4)
+        {
+            const auto expected = std::lround(initial_color[pixel] * 0.2126f +
+                initial_color[pixel + 1] * 0.7152f + initial_color[pixel + 2] * 0.0722f);
+            if (grayscale[pixel] != grayscale[pixel + 1] || grayscale[pixel] != grayscale[pixel + 2] ||
+                std::abs(int(grayscale[pixel]) - expected) > 1)
+                throw std::runtime_error("Desaturation output does not match scene color.");
+        }
+        export_color("scene-grayscale.ppm", grayscale);
+        renderer.render(desaturate); // Holding G does not toggle again.
+        if (renderer.read_presented_color() != grayscale)
+            throw std::runtime_error("Held G changed the output mode.");
+        renderer.render({});
+        renderer.render(desaturate); // Restore unchanged-color output.
+        vr::InputState camera_preview;
+        camera_preview.camera_depth_preview_key = true;
+        renderer.render(camera_preview);
+        const auto depth_preview = renderer.read_presented_color();
+        for (std::size_t pixel = 0; pixel < initial_camera_depth.size(); ++pixel)
+        {
+            const auto expected = std::lround(initial_camera_depth[pixel] * 255);
+            for (unsigned channel = 0; channel < 3; ++channel)
+                if (std::abs(int(depth_preview[pixel * 4 + channel]) - expected) > 1)
+                    throw std::runtime_error("Camera depth SRV does not match the rasterized depth.");
+        }
+        export_color("camera-depth.ppm", depth_preview);
+        renderer.render(camera_preview);
+        if (renderer.read_presented_color() != depth_preview)
+            throw std::runtime_error("Held J changed the output mode.");
+        renderer.render({});
+        renderer.render(camera_preview);
+        if (renderer.read_presented_color() != initial_color)
+            throw std::runtime_error("Leaving camera depth preview did not restore scene color.");
+        renderer.render({});
         const auto initial_depth = renderer.read_shadow_depth();
         std::size_t covered = 0, clear = 0;
         for (float depth : initial_depth)
@@ -49,12 +112,17 @@ int main()
         renderer.render(camera_move);
         if (initial_depth != renderer.read_shadow_depth())
             throw std::runtime_error("Camera movement changed the light depth map.");
+        if (initial_camera_depth == renderer.read_camera_depth())
+            throw std::runtime_error("Camera movement did not change camera depth.");
+        const auto moved_camera_depth = renderer.read_camera_depth();
         vr::InputState intensity;
         intensity.delta_seconds = 0.1f;
         intensity.light_dimmer = true;
         renderer.render(intensity);
         if (initial_depth != renderer.read_shadow_depth())
             throw std::runtime_error("Light intensity changed geometric depth.");
+        if (moved_camera_depth != renderer.read_camera_depth())
+            throw std::runtime_error("Light intensity changed camera depth.");
         vr::InputState rotate;
         rotate.delta_seconds = 0.1f;
         rotate.light_right = true;
@@ -63,7 +131,7 @@ int main()
             throw std::runtime_error("Light rotation did not change its depth map.");
         std::cout << "Shadow depth readback: " << covered << " geometry texels, " << clear
             << " clear texels; camera/intensity invariance and light rotation passed.\n";
-        // Exercise both buffered slots, both scene PSOs and post-process bypass on the imported scene.
+        // Exercise both buffered slots, scene PSOs and fullscreen output modes on the imported scene.
         for (int step = 0; step < 32; ++step)
         {
             vr::InputState input;
@@ -76,6 +144,7 @@ int main()
             input.point_light_key = step % 8 < 2;
             input.spot_light_key = step % 8 >= 4 && step % 8 < 6;
             input.shadow_preview_key = step % 8 < 2;
+            input.camera_depth_preview_key = step % 8 >= 4 && step % 8 < 6;
             renderer.render(input);
         }
         renderer.resize(0, 0);
@@ -93,6 +162,19 @@ int main()
         for (int frame = 0; frame < 4; ++frame) renderer.render({});
         renderer.resize(600, 600);
         for (int frame = 0; frame < 4; ++frame) renderer.render({});
+        vr::InputState hide_shadow;
+        hide_shadow.shadow_preview_key = true;
+        renderer.render(hide_shadow); // H was enabled before the resize sequence.
+        renderer.render(camera_preview); // J now shows the replacement camera-depth SRV.
+        const auto resized_depth = renderer.read_camera_depth();
+        const auto resized_preview = renderer.read_presented_color();
+        if (resized_depth.size() != 600 * 600 || resized_preview.size() != 600 * 600 * 4)
+            throw std::runtime_error("Scene target size did not follow resize.");
+        for (std::size_t pixel = 0; pixel < resized_depth.size(); ++pixel)
+            if (std::abs(int(resized_preview[pixel * 4]) - std::lround(resized_depth[pixel] * 255)) > 1)
+                throw std::runtime_error("Resize left a stale camera-depth SRV.");
+        renderer.render({});
+        renderer.render(camera_preview); // Restore color output.
         renderer.resize(0, 0);
         renderer.render({});
         renderer.resize(600, 600); // Restore at the same size as before minimizing.

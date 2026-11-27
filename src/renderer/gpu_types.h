@@ -19,7 +19,7 @@ constexpr UINT window_width = 960;
 constexpr UINT window_height = 540;
 constexpr DXGI_FORMAT back_buffer_format = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr DXGI_FORMAT depth_buffer_format = DXGI_FORMAT_D32_FLOAT;
-constexpr DXGI_FORMAT desaturate_texture_format = DXGI_FORMAT_R8G8B8A8_UNORM;
+constexpr DXGI_FORMAT scene_color_format = DXGI_FORMAT_R8G8B8A8_UNORM;
 
 struct DrawConstants
 {

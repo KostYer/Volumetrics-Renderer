@@ -117,7 +117,7 @@ void Renderer::create_lit_mesh_pipeline()
 
   
     
-    // t0: shadow depth/fullscreen source. t1: the current material's base-color image.
+    // t0: shadow depth/fullscreen color. t1: material color. t2: camera depth.
     D3D12_DESCRIPTOR_RANGE srv_range{};
     srv_range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     srv_range.NumDescriptors = 1;
@@ -132,7 +132,9 @@ void Renderer::create_lit_mesh_pipeline()
     sampler_range.NumDescriptors = 1;
     sampler_range.BaseShaderRegister = 2;
     sampler_range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-    D3D12_ROOT_PARAMETER root_parameters[5]{};
+    D3D12_DESCRIPTOR_RANGE camera_depth_range = srv_range;
+    camera_depth_range.BaseShaderRegister = 2;
+    D3D12_ROOT_PARAMETER root_parameters[6]{};
     root_parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     root_parameters[0].Descriptor.ShaderRegister = 0;
     root_parameters[0].Descriptor.RegisterSpace = 0;
@@ -149,6 +151,8 @@ void Renderer::create_lit_mesh_pipeline()
     root_parameters[3].DescriptorTable.pDescriptorRanges = &material_range;
     root_parameters[4] = root_parameters[2];
     root_parameters[4].DescriptorTable.pDescriptorRanges = &sampler_range;
+    root_parameters[5] = root_parameters[2];
+    root_parameters[5].DescriptorTable.pDescriptorRanges = &camera_depth_range;
 
     D3D12_STATIC_SAMPLER_DESC sampler_desc{};
     sampler_desc.Filter = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
@@ -220,7 +224,7 @@ void Renderer::create_lit_mesh_pipeline()
     };
     pipeline_desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     pipeline_desc.NumRenderTargets = 1;
-    pipeline_desc.RTVFormats[0] = back_buffer_format;
+    pipeline_desc.RTVFormats[0] = scene_color_format;
     pipeline_desc.DSVFormat = depth_buffer_format;
     pipeline_desc.SampleDesc.Count = 1;
 
@@ -248,6 +252,7 @@ void Renderer::create_lit_mesh_pipeline()
 
     // Reuse the root signature, color output format, and blend/sample settings.
     D3D12_GRAPHICS_PIPELINE_STATE_DESC fullscreen_desc = pipeline_desc;
+    fullscreen_desc.RTVFormats[0] = back_buffer_format;
     fullscreen_desc.VS = D3D12_SHADER_BYTECODE{
         fullscreen_vertex_shader->GetBufferPointer(), fullscreen_vertex_shader->GetBufferSize()};
     fullscreen_desc.PS = D3D12_SHADER_BYTECODE{
@@ -265,6 +270,14 @@ void Renderer::create_lit_mesh_pipeline()
     throw_if_failed(
         device_->CreateGraphicsPipelineState(&fullscreen_desc, IID_PPV_ARGS(&fullscreen_pipeline_state_)),
         "Failed to create fullscreen graphics pipeline state.");
+    const auto copy_shader = compile_shader(desaturate_shader_source, "copy_pixel", "ps_5_0");
+    fullscreen_desc.PS = {copy_shader->GetBufferPointer(), copy_shader->GetBufferSize()};
+    throw_if_failed(device_->CreateGraphicsPipelineState(&fullscreen_desc, IID_PPV_ARGS(&copy_pipeline_state_)),
+        "Failed to create scene copy pipeline.");
+    const auto camera_depth_shader = compile_shader(desaturate_shader_source, "camera_depth_preview", "ps_5_0");
+    fullscreen_desc.PS = {camera_depth_shader->GetBufferPointer(), camera_depth_shader->GetBufferSize()};
+    throw_if_failed(device_->CreateGraphicsPipelineState(&fullscreen_desc, IID_PPV_ARGS(&camera_depth_preview_pipeline_state_)),
+        "Failed to create camera depth preview pipeline.");
     const ComPtr<ID3DBlob> preview_shader = compile_shader(
         shadow_preview_shader_source, "shadow_depth_preview", "ps_5_0");
     fullscreen_desc.PS = {preview_shader->GetBufferPointer(), preview_shader->GetBufferSize()};

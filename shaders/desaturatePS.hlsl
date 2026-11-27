@@ -11,3 +11,19 @@ float4 desaturate_pixel(
 
     return float4(gray, gray, gray, color.a);
 }
+
+// Camera depth uses the same pixel grid as scene color, with no filtering.
+Texture2D<float> camera_depth : register(t2);
+
+float4 copy_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET
+{
+    return scene_texture.Sample(scene_sampler, uv);
+}
+
+float4 camera_depth_preview(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET
+{
+    const int2 pixel = int2(position.xy);
+    const float depth = camera_depth.Load(int3(pixel, 0));
+    // Raw projected depth: near = 0, far/clear = 1. Not linear distance.
+    return float4(depth, depth, depth, 1.0f);
+}

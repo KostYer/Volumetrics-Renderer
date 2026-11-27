@@ -50,7 +50,7 @@ void Renderer::create_scene_draw_items()
 void Renderer::create_scene_texture_resources()
 {
     create_srv_heap();
-    add_desaturate_texture();
+    create_scene_target_srvs();
     create_shadow_resources();
     create_material_textures();
 }
@@ -210,25 +210,29 @@ MeshGeometry Renderer::upload_mesh_geometry(const MeshData& data)
     return mesh;
 }
 
-void Renderer::add_desaturate_texture()
+void Renderer::create_scene_target_srvs()
 {
     D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc{};
     srv_desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    srv_desc.Format = desaturate_texture_format;
+    srv_desc.Format = scene_color_format;
     srv_desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
     srv_desc.Texture2D.MostDetailedMip = 0;
     srv_desc.Texture2D.MipLevels = 1;
     srv_desc.Texture2D.PlaneSlice = 0;
     srv_desc.Texture2D.ResourceMinLODClamp = 0.0f;
 
-    device_->CreateShaderResourceView(desaturate_rt_.Get(), &srv_desc, srv_heap_->GetCPUDescriptorHandleForHeapStart());
+    device_->CreateShaderResourceView(scene_color_.Get(), &srv_desc, srv_heap_->GetCPUDescriptorHandleForHeapStart());
+    srv_desc.Format = DXGI_FORMAT_R32_FLOAT;
+    auto depth_srv = srv_heap_->GetCPUDescriptorHandleForHeapStart();
+    depth_srv.ptr += 2 * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    device_->CreateShaderResourceView(depth_stencil_.Get(), &srv_desc, depth_srv);
 }
 
 void Renderer::create_srv_heap()
 {
     D3D12_DESCRIPTOR_HEAP_DESC srv_heap_desc{};
-    // Scene color, shadow depth, white fallback, then imported base-color images.
-    srv_heap_desc.NumDescriptors = static_cast<UINT>(3 + pending_images_.size());
+    // Scene color, shadow depth, camera depth, white fallback, then imported base-color images.
+    srv_heap_desc.NumDescriptors = static_cast<UINT>(4 + pending_images_.size());
     srv_heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     srv_heap_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 

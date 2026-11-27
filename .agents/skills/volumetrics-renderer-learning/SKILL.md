@@ -49,7 +49,9 @@ Inspect existing changes before editing. Explain unfamiliar mechanisms first, us
 
 Do routine preparation, builds, tests, shader compilation, and dependency repairs without narrating those operations. Omit successful-check reports, test-suite counts, debug-layer summaries, and filler announcements such as "The preparation is ready." Do not preface teaching with a work plan about finishing bindings or running checks; begin with the rendering explanation and relevant code once the supporting work is done.
 
-Continue running appropriate checks and recording accurate evidence in the README handoff when updating it. Mention checks in replies only when the user asks, or when an unresolved failure or limitation affects the result or the learner's next action; explain that consequence briefly. Explain plumbing only as needed to understand the rendering behavior, rather than recounting implementation chores.
+Continue running appropriate checks and recording accurate evidence in the README handoff when updating it. Mention checks in replies only when the user asks, or when an unresolved failure or limitation affects the result or the learner's next action; explain that consequence briefly.
+
+Apply the README's supporting-code explanation preference: show only important plumbing parts critical to understanding the current block, if any exist. Use short actual C++/API/data-setup snippets and trace their inputs, operations, and visible effect. This applies with or without shader changes; do not add plumbing snippets merely because a block has no shader code. If none are critical, omit them. Omit routine boilerplate or briefly summarize it when needed for context. For unfamiliar math, explain plain operations with a small numerical example before connecting them to matrix/code notation. Keep implementation ownership and explanation depth separate: this does not add plumbing assignments/quizzes or expand the current block.
 
 ## Run the learning sequence
 

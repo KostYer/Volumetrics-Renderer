@@ -61,7 +61,7 @@ void Renderer::initialize(HWND window)
     create_gpu_synchronization_objects();
     create_scene_mesh_resources();
     create_scene_draw_items();
-    create_scene_texture_resources(); // The desaturation render target must already exist.
+    create_scene_texture_resources(); // Scene color and depth targets must already exist.
     create_scene_constant_buffers();
 }
 
@@ -153,7 +153,7 @@ void Renderer::create_window_size_dependent_resources()
 {
     create_render_targets();
     create_depth_stencil();
-    create_desaturate_rt();
+    create_scene_color_target();
     update_viewport_and_scissor();
 }
 
@@ -175,6 +175,9 @@ void Renderer::render(const InputState& input)
     if (input.shadow_preview_key && !was_shadow_preview_key_down_)
         shadow_preview_enabled_ = !shadow_preview_enabled_;
     was_shadow_preview_key_down_ = input.shadow_preview_key;
+    if (input.camera_depth_preview_key && !was_camera_depth_preview_key_down_)
+        camera_depth_preview_enabled_ = !camera_depth_preview_enabled_;
+    was_camera_depth_preview_key_down_ = input.camera_depth_preview_key;
     const bool desaturate = scene_.desaturation_enabled();
 
     throw_if_failed(
@@ -193,20 +196,17 @@ void Renderer::render(const InputState& input)
         D3D12_RESOURCE_STATE_PRESENT,
         D3D12_RESOURCE_STATE_RENDER_TARGET);
     command_list_->ResourceBarrier(1, &to_render_target);
-    if (desaturate)
-    {
-        D3D12_RESOURCE_BARRIER to_render_target_desaturate = transition_barrier(
-            desaturate_rt_.Get(),
-            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-            D3D12_RESOURCE_STATE_RENDER_TARGET);
-        command_list_->ResourceBarrier(1, &to_render_target_desaturate);
-    }
+    D3D12_RESOURCE_BARRIER scene_writes[] = {
+        transition_barrier(scene_color_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+            D3D12_RESOURCE_STATE_RENDER_TARGET),
+        transition_barrier(depth_stencil_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+            D3D12_RESOURCE_STATE_DEPTH_WRITE)
+    };
+    command_list_->ResourceBarrier(2, scene_writes);
 
-    D3D12_CPU_DESCRIPTOR_HANDLE render_target_view = current_render_target_view();
-    D3D12_CPU_DESCRIPTOR_HANDLE depth_stencil_view = current_depth_stencil_view();
-    const D3D12_CPU_DESCRIPTOR_HANDLE scene_render_target_view = desaturate
-        ? get_current_full_screen_render_target_view()
-        : render_target_view;
+    const auto render_target_view = current_render_target_view();
+    const auto depth_stencil_view = current_depth_stencil_view();
+    const auto scene_render_target_view = scene_color_target_view();
 
     command_list_->OMSetRenderTargets(1, &scene_render_target_view, FALSE, &depth_stencil_view);
 
@@ -246,28 +246,28 @@ void Renderer::render(const InputState& input)
         command_list_->DrawIndexedInstanced(mesh.index_count, 1, 0, 0, 0);
     }
 
-    if (desaturate)
-    {
-        D3D12_RESOURCE_BARRIER to_present_shader = transition_barrier(
-            desaturate_rt_.Get(),
-            D3D12_RESOURCE_STATE_RENDER_TARGET,
-            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        command_list_->ResourceBarrier(1, &to_present_shader);
+    // Unbind scene outputs before exposing them as fullscreen shader inputs.
+    command_list_->OMSetRenderTargets(1, &render_target_view, FALSE, nullptr);
+    D3D12_RESOURCE_BARRIER scene_reads[] = {
+        transition_barrier(scene_color_.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),
+        transition_barrier(depth_stencil_.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE,
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)
+    };
+    command_list_->ResourceBarrier(2, scene_reads);
 
-        command_list_->OMSetRenderTargets(1, &render_target_view, FALSE, nullptr);
-
-        // The mesh pass already bound the shared root signature.
-        ID3D12DescriptorHeap* shader_visible_heaps[] = {srv_heap_.Get(), material_sampler_heap_.Get()};
-        command_list_->SetDescriptorHeaps(2, shader_visible_heaps);
-        command_list_->SetPipelineState(fullscreen_pipeline_state_.Get());
-
-        // Root parameter 2 supplies the texture at shader register t0.
-        command_list_->SetGraphicsRootDescriptorTable(2, srv_heap_->GetGPUDescriptorHandleForHeapStart());
-
-        // Generate one fullscreen triangle from vertex IDs 0, 1, 2; no mesh indices.
-        command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        command_list_->DrawInstanced(3, 1, 0, 0);
-    }
+    ID3D12DescriptorHeap* fullscreen_heaps[] = {srv_heap_.Get(), material_sampler_heap_.Get()};
+    command_list_->SetDescriptorHeaps(2, fullscreen_heaps);
+    command_list_->SetPipelineState(camera_depth_preview_enabled_
+        ? camera_depth_preview_pipeline_state_.Get()
+        : desaturate ? fullscreen_pipeline_state_.Get() : copy_pipeline_state_.Get());
+    const auto color_srv = srv_heap_->GetGPUDescriptorHandleForHeapStart();
+    auto camera_depth_srv = color_srv;
+    camera_depth_srv.ptr += 2 * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    command_list_->SetGraphicsRootDescriptorTable(2, color_srv); // t0: scene color
+    command_list_->SetGraphicsRootDescriptorTable(5, camera_depth_srv); // t2: camera depth
+    command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    command_list_->DrawInstanced(3, 1, 0, 0);
 
     if (shadow_preview_enabled_) draw_shadow_preview(render_target_view);
 
@@ -284,6 +284,7 @@ void Renderer::render(const InputState& input)
     command_queue_->ExecuteCommandLists(1, command_lists);
 
     signal_current_frame_resources();
+    last_presented_buffer_ = frame_index_;
     throw_if_failed(swap_chain_->Present(1, 0), "Failed to present swap chain.");
     frame_index_ = swap_chain_->GetCurrentBackBufferIndex();
 }
@@ -321,9 +322,9 @@ void Renderer::resize(UINT width, UINT height)
 
     create_render_targets();
     create_depth_stencil();
-    create_desaturate_rt();
-    // The replacement texture needs a new SRV in the same heap slot.
-    add_desaturate_texture();
+    create_scene_color_target();
+    // Refresh both replacement targets in their existing SRV slots.
+    create_scene_target_srvs();
     update_viewport_and_scissor();
 }
     
@@ -377,7 +378,7 @@ void Renderer::create_depth_stencil()
     depth_desc.Height = current_height_;
     depth_desc.DepthOrArraySize = 1;
     depth_desc.MipLevels = 1;
-    depth_desc.Format = depth_buffer_format;
+    depth_desc.Format = DXGI_FORMAT_R32_TYPELESS;
     depth_desc.SampleDesc.Count = 1;
     depth_desc.SampleDesc.Quality = 0;
     depth_desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
@@ -393,7 +394,7 @@ void Renderer::create_depth_stencil()
             &heap_properties,
             D3D12_HEAP_FLAG_NONE,
             &depth_desc,
-            D3D12_RESOURCE_STATE_DEPTH_WRITE,
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
             &optimized_clear,
             IID_PPV_ARGS(&depth_stencil_)),
         "Failed to create depth-stencil buffer.");
@@ -406,7 +407,7 @@ void Renderer::create_depth_stencil()
     device_->CreateDepthStencilView(depth_stencil_.Get(), &dsv_desc, current_depth_stencil_view());
 }
  
-void Renderer::create_desaturate_rt()
+void Renderer::create_scene_color_target()
 {
     D3D12_HEAP_PROPERTIES heap_properties{};
     heap_properties.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -422,14 +423,14 @@ void Renderer::create_desaturate_rt()
     color_desc .Height = current_height_;
     color_desc .DepthOrArraySize = 1;
     color_desc .MipLevels = 1;
-    color_desc .Format = back_buffer_format;
+    color_desc .Format = scene_color_format;
     color_desc .SampleDesc.Count = 1;
     color_desc .SampleDesc.Quality = 0;
     color_desc .Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
     color_desc .Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
     D3D12_CLEAR_VALUE optimized_clear{};
-    optimized_clear.Format = back_buffer_format;
+    optimized_clear.Format = scene_color_format;
     optimized_clear.Color[0] = 0.0f;//
     optimized_clear.Color[1] = 0.25f;
     optimized_clear.Color[2] = 0.85f;
@@ -444,14 +445,14 @@ void Renderer::create_desaturate_rt()
             // Each frame transitions this texture from shader-read to render-target.
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
             &optimized_clear,
-            IID_PPV_ARGS(&desaturate_rt_)),
-        "Failed to create desaturate render target");
+            IID_PPV_ARGS(&scene_color_)),
+        "Failed to create scene color target");
     
     
     UINT index = frame_count;
     D3D12_CPU_DESCRIPTOR_HANDLE rtv_handle = rtv_heap_->GetCPUDescriptorHandleForHeapStart();
     rtv_handle.ptr += rtv_descriptor_size_ * index;
-    device_->CreateRenderTargetView(desaturate_rt_.Get(), nullptr, rtv_handle); 
+    device_->CreateRenderTargetView(scene_color_.Get(), nullptr, rtv_handle);
 
 } 
 
@@ -557,7 +558,7 @@ D3D12_CPU_DESCRIPTOR_HANDLE Renderer::current_depth_stencil_view() const
 }
     
  
-D3D12_CPU_DESCRIPTOR_HANDLE Renderer::get_current_full_screen_render_target_view() const
+D3D12_CPU_DESCRIPTOR_HANDLE Renderer::scene_color_target_view() const
 {
     D3D12_CPU_DESCRIPTOR_HANDLE handle = rtv_heap_->GetCPUDescriptorHandleForHeapStart();
      handle.ptr += static_cast<SIZE_T>(frame_count ) * rtv_descriptor_size_;
