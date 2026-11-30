@@ -47,6 +47,8 @@ Inspect existing changes before editing. Explain unfamiliar mechanisms first, us
 
 ## Keep learner-facing replies focused
 
+Always include the **why** when explaining a rendering block, concept, or control, including short clarification replies: why we need it, what concrete problem it solves, and when we would use it. Give a brief practical example; for adjustable controls, explain why we would increase or decrease them and the relevant tradeoff. Lead with purpose before mechanics or code. Keep this concise and tied to the current question; a definition or roadmap position alone does not explain the motivation.
+
 Do routine preparation, builds, tests, shader compilation, and dependency repairs without narrating those operations. Omit successful-check reports, test-suite counts, debug-layer summaries, and filler announcements such as "The preparation is ready." Do not preface teaching with a work plan about finishing bindings or running checks; begin with the rendering explanation and relevant code once the supporting work is done.
 
 Continue running appropriate checks and recording accurate evidence in the README handoff when updating it. Mention checks in replies only when the user asks, or when an unresolved failure or limitation affects the result or the learner's next action; explain that consequence briefly.

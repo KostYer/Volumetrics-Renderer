@@ -79,6 +79,12 @@ void Scene::update(const InputState& input)
     update_camera_from_input(input);
     update_light_from_input(input);
 
+    const float exposure_direction = static_cast<float>(input.exposure_up)
+        - static_cast<float>(input.exposure_down);
+    // One stop per second; reset takes precedence over adjustment.
+    exposure_stops_ = input.reset_exposure ? 0.0f
+        : std::clamp(exposure_stops_ + exposure_direction * input.delta_seconds, -8.0f, 8.0f);
+
     if (input.desaturation_key && !was_desaturation_key_down_)
     {
         is_desaturation_enabled_ = !is_desaturation_enabled_;

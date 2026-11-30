@@ -21,6 +21,39 @@ bool near(float a, float b)
     return std::abs(a - b) < 0.0001f;
 }
 
+void check_exposure_controls()
+{
+    const auto run = [](int frames)
+    {
+        vr::Scene scene;
+        vr::InputState input;
+        input.exposure_up = true;
+        input.delta_seconds = 1.0f / frames;
+        for (int i = 0; i < frames; ++i) scene.update(input);
+        return scene;
+    };
+    auto scene = run(30);
+    require(near(scene.exposure_stops(), 1.0f) && near(run(120).exposure_stops(), 1.0f),
+        "Exposure adjustment depends on frame rate");
+    require(near(scene.directional_light().intensity, vr::DirectionalLight{}.intensity),
+        "Exposure adjustment changed lighting");
+    vr::InputState input;
+    input.exposure_up = input.exposure_down = true;
+    input.delta_seconds = 1.0f;
+    scene.update(input);
+    require(near(scene.exposure_stops(), 1.0f), "Opposed exposure controls should cancel");
+    input.exposure_down = false;
+    for (int i = 0; i < 20; ++i) scene.update(input);
+    require(near(scene.exposure_stops(), 8.0f), "Exposure upper limit failed");
+    input.exposure_up = false;
+    input.exposure_down = true;
+    for (int i = 0; i < 20; ++i) scene.update(input);
+    require(near(scene.exposure_stops(), -8.0f), "Exposure lower limit failed");
+    input.reset_exposure = true;
+    scene.update(input);
+    require(near(scene.exposure_stops(), 0.0f), "Exposure reset must override adjustment");
+}
+
 void check_light_controls()
 {
     const auto run = [](int frames, bool brighter)
@@ -241,6 +274,7 @@ int main(int argc, char** argv)
         check_fov();
         check_camera_timing();
         check_light_controls();
+        check_exposure_controls();
         check_shadow_projection();
 
         check_mesh(vr::make_cube_mesh(), 24, 36);

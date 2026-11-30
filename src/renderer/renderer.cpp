@@ -270,6 +270,8 @@ void Renderer::render(const InputState& input)
     command_list_->SetGraphicsRootDescriptorTable(2, color_srv); // t0: scene color
     command_list_->SetGraphicsRootDescriptorTable(5, camera_depth_srv); // t2: camera depth
     command_list_->SetGraphicsRoot32BitConstant(6, hdr_debug_enabled_ ? 1u : 0u, 0); // b2
+    const float exposure_stops = scene_.exposure_stops();
+    command_list_->SetGraphicsRoot32BitConstants(6, 1, &exposure_stops, 1); // b2, second value
     command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     command_list_->DrawInstanced(3, 1, 0, 0);
 

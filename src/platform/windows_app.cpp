@@ -59,6 +59,9 @@ InputState poll_input()
     input.shadow_preview_key = is_key_down('H');
     input.camera_depth_preview_key = is_key_down('J');
     input.hdr_debug_key = is_key_down('K');
+    input.exposure_down = is_key_down('1');
+    input.exposure_up = is_key_down('2');
+    input.reset_exposure = is_key_down('3');
     input.mouse_down = is_key_down(VK_LBUTTON);
     POINT cursor{};
     input.cursor_valid = GetCursorPos(&cursor) != FALSE;

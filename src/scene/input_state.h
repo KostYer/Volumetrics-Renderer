@@ -17,6 +17,7 @@ struct InputState
     bool shadow_preview_key = false;
     bool camera_depth_preview_key = false;
     bool hdr_debug_key = false;
+    bool exposure_down = false, exposure_up = false, reset_exposure = false;
     bool mouse_down = false, cursor_valid = false;
     int mouse_x = 0, mouse_y = 0;
 };

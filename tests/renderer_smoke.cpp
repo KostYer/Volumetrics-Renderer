@@ -129,6 +129,77 @@ int main()
             << int(bright_display[bright_pixel]) << ',' << int(bright_display[bright_pixel + 1]) << ','
             << int(bright_display[bright_pixel + 2]) << ").\n";
         export_color("hdr-bright-output.ppm", bright_display);
+        // Exercise the learner's exposure path with actual HDR source values.
+        const auto exposure_shadow_depth = renderer.read_shadow_depth();
+        const auto verify_exposure = [&](float scale, bool gray, bool overlay)
+        {
+            const auto output = renderer.read_presented_color();
+            if (output.size() != bright_color.size())
+                throw std::runtime_error("Exposure output dimensions disagree.");
+            for (std::size_t pixel = 0; pixel < output.size(); pixel += 4)
+            {
+                const bool marked = overlay && std::max({bright_color[pixel],
+                    bright_color[pixel + 1], bright_color[pixel + 2]}) > 1.0f;
+                const float luminance = bright_color[pixel] * 0.2126f +
+                    bright_color[pixel + 1] * 0.7152f + bright_color[pixel + 2] * 0.0722f;
+                for (unsigned channel = 0; channel < 4; ++channel)
+                {
+                    float expected = bright_color[pixel + channel];
+                    if (channel < 3)
+                        expected = marked ? (channel == 1 ? 0.0f : 1.0f)
+                            : scale * (gray ? luminance : expected);
+                    if (std::abs(int(output[pixel + channel]) - unorm_byte(expected)) > 1)
+                        throw std::runtime_error("Exposure RGB/alpha or diagnostic bypass is incorrect.");
+                }
+            }
+            if (renderer.read_scene_color() != bright_color ||
+                renderer.read_camera_depth() != initial_camera_depth ||
+                renderer.read_shadow_depth() != exposure_shadow_depth)
+                throw std::runtime_error("Exposure changed scene color or geometric depth.");
+        };
+        vr::InputState exposure;
+        exposure.exposure_down = true;
+        exposure.delta_seconds = 1.0f;
+        renderer.render(exposure); // -1 stop
+        verify_exposure(0.5f, false, false);
+        renderer.render(exposure); // -2 stops, different frame slot
+        verify_exposure(0.25f, false, false);
+        renderer.render(desaturate);
+        verify_exposure(0.25f, true, false);
+        renderer.render({});
+        renderer.render(desaturate);
+        vr::InputState exposure_overlay;
+        exposure_overlay.hdr_debug_key = true;
+        renderer.render(exposure_overlay);
+        verify_exposure(0.25f, false, true);
+        renderer.render({});
+        renderer.render(exposure_overlay);
+        renderer.render(camera_preview);
+        if (renderer.read_presented_color() != depth_preview)
+            throw std::runtime_error("Exposure changed the camera-depth preview.");
+        renderer.render({});
+        renderer.render(camera_preview);
+        vr::InputState exposure_shadow;
+        exposure_shadow.shadow_preview_key = true;
+        renderer.render(exposure_shadow);
+        const auto shadow_at_low_exposure = renderer.read_presented_color();
+        exposure = {};
+        exposure.reset_exposure = true;
+        renderer.render(exposure);
+        if (renderer.read_presented_color() != shadow_at_low_exposure)
+            throw std::runtime_error("Exposure changed the shadow-depth preview.");
+        renderer.render(exposure_shadow);
+        verify_exposure(1.0f, false, false);
+        exposure = {};
+        exposure.exposure_up = true;
+        exposure.delta_seconds = 1.0f;
+        renderer.render(exposure);
+        verify_exposure(2.0f, false, false);
+        exposure = {};
+        exposure.reset_exposure = true;
+        renderer.render(exposure);
+        if (renderer.read_presented_color() != bright_display)
+            throw std::runtime_error("Exposure reset did not restore the original output.");
         const auto verify_hdr_overlay = [&](const std::vector<float>& source,
                                              const std::vector<std::uint8_t>& output)
         {
