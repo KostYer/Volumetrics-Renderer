@@ -91,6 +91,10 @@ void Scene::update(const InputState& input)
     }
     was_desaturation_key_down_ = input.desaturation_key;
 
+    if (input.tone_mapping_key && !was_tone_mapping_key_down_)
+        is_tone_mapping_enabled_ = !is_tone_mapping_enabled_;
+    was_tone_mapping_key_down_ = input.tone_mapping_key;
+
     const float projection_scale = projection_scale_from_vertical_fov(vertical_fov_degrees_);
 
     camera_frame_ = CameraFrame{

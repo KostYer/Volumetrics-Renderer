@@ -23,6 +23,18 @@ bool near(float a, float b)
 
 void check_exposure_controls()
 {
+    vr::Scene toggle_scene;
+    require(toggle_scene.tone_mapping_enabled(), "Tone mapping should start enabled");
+    vr::InputState toggle;
+    toggle.tone_mapping_key = true;
+    toggle_scene.update(toggle);
+    require(!toggle_scene.tone_mapping_enabled(), "T press should disable tone mapping");
+    toggle_scene.update(toggle);
+    require(!toggle_scene.tone_mapping_enabled(), "Held T should not toggle repeatedly");
+    toggle_scene.update({});
+    toggle_scene.update(toggle);
+    require(toggle_scene.tone_mapping_enabled(), "T re-press should enable tone mapping");
+    require(near(toggle_scene.exposure_stops(), 0.0f), "T should not change exposure");
     const auto run = [](int frames)
     {
         vr::Scene scene;

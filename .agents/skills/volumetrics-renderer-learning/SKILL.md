@@ -41,7 +41,7 @@ Before production edits, establish from the live handoff:
 1. The numbered block and one concrete behavior it adds or inspects. When entering a milestone, outline its small blocks before implementing the first.
 2. The normal visible/runtime result and useful diagnostic case, with relevant files and data flow.
 3. Which supporting work the assistant supplies and whether a bounded, necessary rendering change belongs to the learner. Reserve that portion **before** implementing so it is not accidentally completed for them. Coding is optional; do not invent practice to fill a quota.
-4. Appropriate behavior checks and 1-10 focused questions about concepts not already demonstrated by practical work. Prepare only the current block, not a milestone's implementation or quizzes.
+4. Appropriate behavior checks and 1-5 focused questions covering the block's critical concepts not already demonstrated by practical work. Choose the count by coverage: one is enough only when it establishes the remaining critical understanding; add more when needed, never as filler. Prepare only the current block, not a milestone's implementation or quizzes.
 
 Inspect existing changes before editing. Explain unfamiliar mechanisms first, using actual project code and short snippets. State the problem, what the assistant implemented, expected observations, and why the important lines exist. Keep shader math in named intermediate steps, with identifiable diffuse/specular contributions and small explained helpers. Avoid compressed nested expressions and ambiguous invented bug scenarios.
 
@@ -68,6 +68,8 @@ Review actual learner changes and run appropriate checks before taking over. Rep
 ### Questions and grading
 
 For explanation-only blocks, announce the count and ask the first question immediately after teaching. Otherwise begin after practical review. Show only **Question i/N**; retries and follow-ups keep the same number.
+
+Reassess the planned count against the remaining critical concepts when verification starts. If later answers reveal a distinct coverage gap, adjust the total within 1-5 and update the same handoff, preserving passed answers and the active question. A retry or clarification stays on its current question; it is not a reason to manufacture additional questions.
 
 Test a taught mechanism through a prediction, precise diagnosis, or explanation of relationships and consequences. Use real code or a clearly bounded hypothetical. Do not ask leading/yes-no questions, require unexplained future concepts, or retest facts practical work already demonstrated.
 

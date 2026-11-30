@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <string>
 
 int main()
 {
@@ -25,11 +26,31 @@ int main()
         renderer.render({});
         const auto initial_color = renderer.read_scene_color();
         const auto initial_camera_depth = renderer.read_camera_depth();
-        const auto initial_display = renderer.read_presented_color();
+        const auto initial_mapped_display = renderer.read_presented_color();
         const auto unorm_byte = [](float value)
         {
             return std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f);
         };
+        if (initial_mapped_display.size() != initial_color.size())
+            throw std::runtime_error("Tone-mapped output dimensions disagree.");
+        for (std::size_t channel = 0; channel < initial_color.size(); ++channel)
+        {
+            const float source = initial_color[channel];
+            const float expected = channel % 4 == 3 ? source : source / (1.0f + source);
+            if (std::abs(int(initial_mapped_display[channel]) - unorm_byte(expected)) > 1)
+                throw std::runtime_error("Default tone mapping does not match HDR scene color.");
+        }
+        // Keep the earlier exposure-only regressions, with tone mapping disabled.
+        vr::InputState tone_toggle;
+        tone_toggle.tone_mapping_key = true;
+        renderer.render(tone_toggle);
+        const auto initial_display = renderer.read_presented_color();
+        if (initial_display == initial_mapped_display)
+            throw std::runtime_error("T did not change the rendered output.");
+        renderer.render(tone_toggle);
+        if (renderer.read_presented_color() != initial_display)
+            throw std::runtime_error("Held T toggled tone mapping repeatedly.");
+        renderer.render({});
         const auto verify_copy = [&](const std::vector<float>& source,
                                      const std::vector<std::uint8_t>& output)
         {
@@ -131,7 +152,7 @@ int main()
         export_color("hdr-bright-output.ppm", bright_display);
         // Exercise the learner's exposure path with actual HDR source values.
         const auto exposure_shadow_depth = renderer.read_shadow_depth();
-        const auto verify_exposure = [&](float scale, bool gray, bool overlay)
+        const auto verify_exposure = [&](float scale, bool gray, bool overlay, bool tone_mapped = false)
         {
             const auto output = renderer.read_presented_color();
             if (output.size() != bright_color.size())
@@ -146,10 +167,18 @@ int main()
                 {
                     float expected = bright_color[pixel + channel];
                     if (channel < 3)
+                    {
                         expected = marked ? (channel == 1 ? 0.0f : 1.0f)
                             : scale * (gray ? luminance : expected);
+                        if (tone_mapped && !marked) expected /= 1.0f + expected;
+                    }
                     if (std::abs(int(output[pixel + channel]) - unorm_byte(expected)) > 1)
-                        throw std::runtime_error("Exposure RGB/alpha or diagnostic bypass is incorrect.");
+                        throw std::runtime_error("Output mismatch: pixel=" + std::to_string(pixel / 4) +
+                            " channel=" + std::to_string(channel) + " scale=" + std::to_string(scale) +
+                            " gray=" + std::to_string(gray) + " overlay=" + std::to_string(overlay) +
+                            " tone_mapped=" + std::to_string(tone_mapped) +
+                            " expected=" + std::to_string(unorm_byte(expected)) +
+                            " actual=" + std::to_string(output[pixel + channel]));
                 }
             }
             if (renderer.read_scene_color() != bright_color ||
@@ -194,6 +223,28 @@ int main()
         exposure.exposure_up = true;
         exposure.delta_seconds = 1.0f;
         renderer.render(exposure);
+        verify_exposure(2.0f, false, false);
+        renderer.render(tone_toggle);
+        verify_exposure(2.0f, false, false, true);
+        renderer.render(desaturate);
+        verify_exposure(2.0f, true, false, true);
+        renderer.render({});
+        renderer.render(desaturate);
+        renderer.render(exposure_overlay);
+        verify_exposure(2.0f, false, true, true);
+        renderer.render({});
+        renderer.render(exposure_overlay);
+        renderer.render(camera_preview);
+        if (renderer.read_presented_color() != depth_preview)
+            throw std::runtime_error("Tone mapping changed the camera-depth preview.");
+        renderer.render({});
+        renderer.render(camera_preview);
+        renderer.render(exposure_shadow);
+        if (renderer.read_presented_color() != shadow_at_low_exposure)
+            throw std::runtime_error("Tone mapping changed the shadow-depth preview.");
+        renderer.render({});
+        renderer.render(exposure_shadow);
+        renderer.render(tone_toggle); // Restore exposure-only output for earlier checks.
         verify_exposure(2.0f, false, false);
         exposure = {};
         exposure.reset_exposure = true;

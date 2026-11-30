@@ -155,7 +155,7 @@ void Renderer::create_lit_mesh_pipeline()
     root_parameters[5].DescriptorTable.pDescriptorRanges = &camera_depth_range;
     root_parameters[6].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     root_parameters[6].Constants.ShaderRegister = 2;
-    root_parameters[6].Constants.Num32BitValues = 2;
+    root_parameters[6].Constants.Num32BitValues = 3;
     root_parameters[6].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
     D3D12_STATIC_SAMPLER_DESC sampler_desc{};

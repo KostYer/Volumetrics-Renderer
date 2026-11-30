@@ -62,6 +62,7 @@ InputState poll_input()
     input.exposure_down = is_key_down('1');
     input.exposure_up = is_key_down('2');
     input.reset_exposure = is_key_down('3');
+    input.tone_mapping_key = is_key_down('T');
     input.mouse_down = is_key_down(VK_LBUTTON);
     POINT cursor{};
     input.cursor_valid = GetCursorPos(&cursor) != FALSE;

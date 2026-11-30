@@ -35,6 +35,7 @@ public:
     bool back_face_culling_enabled() const { return is_back_face_culling_enabled_; }
     bool desaturation_enabled() const { return is_desaturation_enabled_; }
     float exposure_stops() const { return exposure_stops_; }
+    bool tone_mapping_enabled() const { return is_tone_mapping_enabled_; }
 
 private:
     void update_camera_from_input(const InputState& input);
@@ -62,6 +63,8 @@ private:
     bool is_desaturation_enabled_ = false;
     bool was_desaturation_key_down_ = false;
     float exposure_stops_ = 0.0f;
+    bool is_tone_mapping_enabled_ = true;
+    bool was_tone_mapping_key_down_ = false;
     
     float near_plane_ = 0.1f;
     float far_plane_ = 100.0f;
