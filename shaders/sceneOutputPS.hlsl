@@ -6,6 +6,7 @@ cbuffer OutputSettings : register(b2)
     uint hdr_debug_enabled; // K toggles 0/1; used by the learner's copy_pixel diagnostic.
     float exposure_stops; // 1/2 adjust down/up; 3 resets to zero.
     uint tone_map_enabled; // T toggles 0/1;  enables tonemapping
+    uint display_encoding_enabled; // V toggles 0/1; starts enabled.
 };
 
 float tone_map_channel(float value)
@@ -15,9 +16,7 @@ float tone_map_channel(float value)
 
 float4 apply_tone_mapping(float4 color)
 {
-    
     if (tone_map_enabled == 0) return color;
-  //  if (tone_map_enabled == 1) return float4(1, 0,1, color.a);;
     
     float r = tone_map_channel(color.r);
     float g = tone_map_channel(color.g);
@@ -25,6 +24,26 @@ float4 apply_tone_mapping(float4 color)
     
     return float4(r, g, b, color.a);
 }
+
+float linear_to_srgb_channel(float value)
+{
+    float x = saturate(value);
+    if (x <= 0.0031308) x = 12.92 * x;
+    else x = 1.055 * pow(x, 1.0 / 2.4) - 0.055;
+    return x;
+}
+
+float4 apply_display_encoding(float4 color)
+{
+    if (display_encoding_enabled == 0) return color;
+    
+    float r = linear_to_srgb_channel(color.r);
+    float g = linear_to_srgb_channel(color.g);
+    float b = linear_to_srgb_channel(color.b);
+    
+    return float4(r, g, b, color.a);
+}
+
 
 float4 apply_exposure(float4 color)
 {
@@ -44,6 +63,7 @@ float4 desaturate_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : 
 
     float4 gray_scaled = float4(gray, gray, gray, color.a);
     float4 grayscale_toned = apply_tone_mapping(gray_scaled);
+    grayscale_toned = apply_display_encoding(grayscale_toned);
     return grayscale_toned;
 }
 
@@ -55,6 +75,7 @@ float4 copy_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TAR
     float4 sceneColor = scene_texture.Sample(scene_sampler, uv);
     float4 scene_exposed = apply_exposure(sceneColor);
     float4 scene_color_tone_mapped = apply_tone_mapping(scene_exposed);
+    scene_color_tone_mapped = apply_display_encoding(scene_color_tone_mapped);
     if (hdr_debug_enabled == 0) return scene_color_tone_mapped;
     
     float4 magenta = float4(1.0f, 0.0f, 1.0f, sceneColor.a);

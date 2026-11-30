@@ -95,6 +95,10 @@ void Scene::update(const InputState& input)
         is_tone_mapping_enabled_ = !is_tone_mapping_enabled_;
     was_tone_mapping_key_down_ = input.tone_mapping_key;
 
+    if (input.display_encoding_key && !was_display_encoding_key_down_)
+        is_display_encoding_enabled_ = !is_display_encoding_enabled_;
+    was_display_encoding_key_down_ = input.display_encoding_key;
+
     const float projection_scale = projection_scale_from_vertical_fov(vertical_fov_degrees_);
 
     camera_frame_ = CameraFrame{

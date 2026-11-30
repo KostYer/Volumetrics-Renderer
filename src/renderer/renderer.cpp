@@ -274,6 +274,8 @@ void Renderer::render(const InputState& input)
     command_list_->SetGraphicsRoot32BitConstants(6, 1, &exposure_stops, 1); // b2, second value
     const bool tone_map_enabled = scene_.tone_mapping_enabled();
     command_list_->SetGraphicsRoot32BitConstant(6, tone_map_enabled? 1u : 0u, 2); // b2 third value
+    command_list_->SetGraphicsRoot32BitConstant(
+        6, scene_.display_encoding_enabled() ? 1u : 0u, 3); // b2 fourth value
     command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     command_list_->DrawInstanced(3, 1, 0, 0);
 

@@ -26,11 +26,38 @@ int main()
         renderer.render({});
         const auto initial_color = renderer.read_scene_color();
         const auto initial_camera_depth = renderer.read_camera_depth();
-        const auto initial_mapped_display = renderer.read_presented_color();
+        const auto initial_encoded_display = renderer.read_presented_color();
         const auto unorm_byte = [](float value)
         {
             return std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f);
         };
+        const auto encode_srgb = [](float value)
+        {
+            const double x = std::clamp(static_cast<double>(value), 0.0, 1.0);
+            return static_cast<float>(x <= 0.0031308 ? 12.92 * x
+                : 1.055 * std::pow(x, 1.0 / 2.4) - 0.055);
+        };
+        if (initial_encoded_display.size() != initial_color.size())
+            throw std::runtime_error("Encoded output dimensions disagree.");
+        for (std::size_t channel = 0; channel < initial_color.size(); ++channel)
+        {
+            const float source = initial_color[channel];
+            const float expected = channel % 4 == 3 ? source : encode_srgb(source / (1.0f + source));
+            if (std::abs(int(initial_encoded_display[channel]) - unorm_byte(expected)) > 1)
+                throw std::runtime_error("Default display encoding differs from linear HDR processing then sRGB.");
+        }
+        vr::InputState encoding_toggle;
+        encoding_toggle.display_encoding_key = true;
+        renderer.render(encoding_toggle);
+        const auto initial_mapped_display = renderer.read_presented_color();
+        if (initial_mapped_display == initial_encoded_display)
+            throw std::runtime_error("V did not change the output.");
+        renderer.render(encoding_toggle);
+        if (renderer.read_presented_color() != initial_mapped_display)
+            throw std::runtime_error("Held V toggled display encoding repeatedly.");
+        renderer.render({});
+        if (renderer.read_scene_color() != initial_color || renderer.read_camera_depth() != initial_camera_depth)
+            throw std::runtime_error("Display encoding changed source scene color/depth.");
         if (initial_mapped_display.size() != initial_color.size())
             throw std::runtime_error("Tone-mapped output dimensions disagree.");
         for (std::size_t channel = 0; channel < initial_color.size(); ++channel)
@@ -152,7 +179,8 @@ int main()
         export_color("hdr-bright-output.ppm", bright_display);
         // Exercise the learner's exposure path with actual HDR source values.
         const auto exposure_shadow_depth = renderer.read_shadow_depth();
-        const auto verify_exposure = [&](float scale, bool gray, bool overlay, bool tone_mapped = false)
+        const auto verify_exposure = [&](float scale, bool gray, bool overlay,
+                                         bool tone_mapped = false, bool encoded = false)
         {
             const auto output = renderer.read_presented_color();
             if (output.size() != bright_color.size())
@@ -171,12 +199,14 @@ int main()
                         expected = marked ? (channel == 1 ? 0.0f : 1.0f)
                             : scale * (gray ? luminance : expected);
                         if (tone_mapped && !marked) expected /= 1.0f + expected;
+                        if (encoded && !marked) expected = encode_srgb(expected);
                     }
                     if (std::abs(int(output[pixel + channel]) - unorm_byte(expected)) > 1)
                         throw std::runtime_error("Output mismatch: pixel=" + std::to_string(pixel / 4) +
                             " channel=" + std::to_string(channel) + " scale=" + std::to_string(scale) +
                             " gray=" + std::to_string(gray) + " overlay=" + std::to_string(overlay) +
                             " tone_mapped=" + std::to_string(tone_mapped) +
+                            " encoded=" + std::to_string(encoded) +
                             " expected=" + std::to_string(unorm_byte(expected)) +
                             " actual=" + std::to_string(output[pixel + channel]));
                 }
@@ -192,6 +222,17 @@ int main()
         renderer.render(exposure); // -1 stop
         verify_exposure(0.5f, false, false);
         renderer.render(exposure); // -2 stops, different frame slot
+        verify_exposure(0.25f, false, false);
+        renderer.render(encoding_toggle);
+        verify_exposure(0.25f, false, false, false, true);
+        // At -8 stops the scene exercises the near-black segment of sRGB too.
+        for (int step = 0; step < 6; ++step) renderer.render(exposure);
+        verify_exposure(1.0f / 256.0f, false, false, false, true);
+        vr::InputState restore_exposure;
+        restore_exposure.exposure_up = true;
+        restore_exposure.delta_seconds = 1.0f;
+        for (int step = 0; step < 6; ++step) renderer.render(restore_exposure);
+        renderer.render(encoding_toggle);
         verify_exposure(0.25f, false, false);
         renderer.render(desaturate);
         verify_exposure(0.25f, true, false);
@@ -226,12 +267,14 @@ int main()
         verify_exposure(2.0f, false, false);
         renderer.render(tone_toggle);
         verify_exposure(2.0f, false, false, true);
+        renderer.render(encoding_toggle);
+        verify_exposure(2.0f, false, false, true, true);
         renderer.render(desaturate);
-        verify_exposure(2.0f, true, false, true);
+        verify_exposure(2.0f, true, false, true, true);
         renderer.render({});
         renderer.render(desaturate);
         renderer.render(exposure_overlay);
-        verify_exposure(2.0f, false, true, true);
+        verify_exposure(2.0f, false, true, true, true);
         renderer.render({});
         renderer.render(exposure_overlay);
         renderer.render(camera_preview);
@@ -245,6 +288,8 @@ int main()
         renderer.render({});
         renderer.render(exposure_shadow);
         renderer.render(tone_toggle); // Restore exposure-only output for earlier checks.
+        verify_exposure(2.0f, false, false, false, true);
+        renderer.render(encoding_toggle); // Retain earlier V-off regression expectations.
         verify_exposure(2.0f, false, false);
         exposure = {};
         exposure.reset_exposure = true;

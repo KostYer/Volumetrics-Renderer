@@ -35,6 +35,18 @@ void check_exposure_controls()
     toggle_scene.update(toggle);
     require(toggle_scene.tone_mapping_enabled(), "T re-press should enable tone mapping");
     require(near(toggle_scene.exposure_stops(), 0.0f), "T should not change exposure");
+    require(toggle_scene.display_encoding_enabled(), "Display encoding should start enabled");
+    toggle = {};
+    toggle.display_encoding_key = true;
+    toggle_scene.update(toggle);
+    require(!toggle_scene.display_encoding_enabled(), "V press should disable display encoding");
+    toggle_scene.update(toggle);
+    require(!toggle_scene.display_encoding_enabled(), "Held V should not toggle repeatedly");
+    toggle_scene.update({});
+    toggle_scene.update(toggle);
+    require(toggle_scene.display_encoding_enabled(), "V re-press should enable display encoding");
+    require(toggle_scene.tone_mapping_enabled() && near(toggle_scene.exposure_stops(), 0.0f),
+        "V changed tone mapping or exposure");
     const auto run = [](int frames)
     {
         vr::Scene scene;
