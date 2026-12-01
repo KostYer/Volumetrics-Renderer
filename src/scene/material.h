@@ -16,5 +16,8 @@ struct Material
     std::uint32_t wrap_u = 10497; // glTF REPEAT (CLAMP_TO_EDGE=33071, MIRRORED_REPEAT=33648).
     std::uint32_t wrap_v = 10497;
     float roughness_factor = 1.0f; // glTF default; 0=smooth, 1=rough. Sent as material_params.z.
+    int roughness_image = -1; // Green channel of glTF metallicRoughnessTexture; -1 uses white.
+    std::uint32_t roughness_wrap_u = 10497;
+    std::uint32_t roughness_wrap_v = 10497;
 };
 }

@@ -5,6 +5,7 @@ struct VertexInput
     float3 normal : NORMAL;
     float4 color : COLOR;
     float2 uv : TEXCOORD0;
+    float2 roughness_uv : TEXCOORD1;
 };
 
 struct PixelInput
@@ -14,6 +15,7 @@ struct PixelInput
     float3 normal : NORMAL;
     float3 world_position : TEXCOORD0;
     float2 uv : TEXCOORD1;
+    float2 roughness_uv : TEXCOORD2;
 };
 
 cbuffer DrawConstants : register(b0)
@@ -53,6 +55,9 @@ SamplerComparisonState  shadow_point_sampler : register(s1);
 Texture2D<float4> base_color_texture : register(t1);
 SamplerState material_sampler : register(s2);
 
+Texture2D<float4> roughness_texture : register(t3);
+SamplerState roughness_sampler : register(s3);
+
 PixelInput vertex_main(VertexInput input)
 {
     const float4 local_position = float4(input.position, 1.0);
@@ -70,6 +75,7 @@ PixelInput vertex_main(VertexInput input)
         dot(view_projection_row3, world_position));
     output.color = input.color;
     output.uv = input.uv;
+    output.roughness_uv = input.roughness_uv;
     output.world_position = world_position.xyz;
     output.normal = float3(
         dot(model_row0.xyz, input.normal),
@@ -155,6 +161,14 @@ void shadow_pixel(PixelInput input)
     sample_base_color(input);
 }
 
+float get_roughness(PixelInput input)
+{
+    const float4 sampled_color = roughness_texture.Sample(roughness_sampler, input.roughness_uv);
+    float roughness = sampled_color.g * material_params.z;
+    
+    return saturate(roughness);
+}
+
 float4 pixel_main(PixelInput input, bool front_face : SV_IsFrontFace) : SV_TARGET
 {
     const float4 base_color = sample_base_color(input);
@@ -166,7 +180,7 @@ float4 pixel_main(PixelInput input, bool front_face : SV_IsFrontFace) : SV_TARGE
      const float lightVisibilityMul = directional_shadow_visibility(input.world_position);
    // return float4(lightVisibilityMul.xxx, 1.0);
     //end directional light shadows  
-    const float material_roughness = saturate(material_params.z);
+    const float material_roughness = get_roughness(input);
     const float shininess = lerp(128.0, 4.0, material_roughness);
     const float specular_str = .35;
    // const float3 direction = normalize(camera_position_world.xyz - world_position.xyz);
@@ -184,7 +198,7 @@ float4 pixel_main(PixelInput input, bool front_face : SV_IsFrontFace) : SV_TARGE
     
     //POINT
     ///point light specular
-    float3 offset  = point_position_world.xyz - input.world_position;
+    float3 offset = point_position_world.xyz - input.world_position;
     float distance_squared = dot(offset, offset);
     float attenuation = 1.0 / max(distance_squared, 0.25);
     
@@ -241,7 +255,7 @@ float4 pixel_main(PixelInput input, bool front_face : SV_IsFrontFace) : SV_TARGE
     const float3 lighting_direct = direct_light.rgb * direct_light.a * diffuse_direct_light;
     const float3 lighting_point = point_light.rgb * point_light.a * diffuse_point_light * attenuation;
     const float3 lighting_cone = spot_light.rgb * spot_light.a * diffuse_cone_light * cone_attenuation;
-    const float3 lighting_all =  ambient_light.rgb + lighting_direct + lighting_point + lighting_cone;
+    const float3 lighting_all = ambient_light.rgb + lighting_direct + lighting_point + lighting_cone;
     const float3 specular_rgb = direct_specular_rgb + point_specular_rgb + cone_specular_rgb;
     const float4 result = float4((base_color.rgb * lighting_all) + specular_rgb, base_color.a);
     

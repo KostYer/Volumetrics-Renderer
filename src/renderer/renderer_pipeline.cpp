@@ -65,10 +65,12 @@ D3D12_DEPTH_STENCIL_DESC enabled_depth_stencil_state()
     return depth_stencil;
 }
 
-constexpr std::array<D3D12_INPUT_ELEMENT_DESC, 4> vertex_input_layout()
+constexpr std::array<D3D12_INPUT_ELEMENT_DESC, 5> vertex_input_layout()
 {
     return {{
         {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, uv),
+            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, roughness_uv),
             D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
         {
             "POSITION",
@@ -117,7 +119,7 @@ void Renderer::create_lit_mesh_pipeline()
 
   
     
-    // t0: shadow depth/fullscreen color. t1: material color. t2: camera depth.
+    // t0: shadow depth/fullscreen color. t1: material color. t2: camera depth. t3: roughness.
     D3D12_DESCRIPTOR_RANGE srv_range{};
     srv_range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     srv_range.NumDescriptors = 1;
@@ -134,7 +136,11 @@ void Renderer::create_lit_mesh_pipeline()
     sampler_range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
     D3D12_DESCRIPTOR_RANGE camera_depth_range = srv_range;
     camera_depth_range.BaseShaderRegister = 2;
-    D3D12_ROOT_PARAMETER root_parameters[7]{};
+    D3D12_DESCRIPTOR_RANGE roughness_range = srv_range;
+    roughness_range.BaseShaderRegister = 3;
+    D3D12_DESCRIPTOR_RANGE roughness_sampler_range = sampler_range;
+    roughness_sampler_range.BaseShaderRegister = 3;
+    D3D12_ROOT_PARAMETER root_parameters[9]{};
     root_parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     root_parameters[0].Descriptor.ShaderRegister = 0;
     root_parameters[0].Descriptor.RegisterSpace = 0;
@@ -157,6 +163,10 @@ void Renderer::create_lit_mesh_pipeline()
     root_parameters[6].Constants.ShaderRegister = 2;
     root_parameters[6].Constants.Num32BitValues = 4;
     root_parameters[6].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    root_parameters[7] = root_parameters[2];
+    root_parameters[7].DescriptorTable.pDescriptorRanges = &roughness_range;
+    root_parameters[8] = root_parameters[2];
+    root_parameters[8].DescriptorTable.pDescriptorRanges = &roughness_sampler_range;
 
     D3D12_STATIC_SAMPLER_DESC sampler_desc{};
     sampler_desc.Filter = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;

@@ -88,6 +88,29 @@ struct StaticTransform
     }
 };
 
+int texture_uv_index(const cgltf_texture_view& texture)
+{
+    return texture.has_transform && texture.transform.has_texcoord
+        ? texture.transform.texcoord : texture.texcoord;
+}
+
+void read_texture_uv(const cgltf_accessor* uvs, const cgltf_texture_view* texture,
+    cgltf_size index, float (&uv)[2])
+{
+    if (uvs) require(cgltf_accessor_read_float(uvs, index, uv, 2), "Cannot decode UVs.");
+    if (texture && texture->texture && texture->has_transform)
+    {
+        const auto& t = texture->transform;
+        const float u = uv[0] * t.scale[0];
+        const float v = uv[1] * t.scale[1];
+        const float cosine = std::cos(t.rotation);
+        const float sine = std::sin(t.rotation);
+        uv[0] = t.offset[0] + cosine * u - sine * v;
+        uv[1] = t.offset[1] + sine * u + cosine * v;
+    }
+    require(std::isfinite(uv[0]) && std::isfinite(uv[1]), "Non-finite UV.");
+}
+
 MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransform& transform)
 {
     require(primitive.type == cgltf_primitive_type_triangles && !primitive.has_draco_mesh_compression &&
@@ -97,16 +120,22 @@ MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransfor
     const cgltf_texture_view* texture = primitive.material && primitive.material->has_pbr_metallic_roughness
         ? &primitive.material->pbr_metallic_roughness.base_color_texture : nullptr;
     const bool textured = texture && texture->texture;
-    const int uv_index = textured ? (texture->has_transform && texture->transform.has_texcoord
-        ? texture->transform.texcoord : texture->texcoord) : 0;
+    const int uv_index = textured ? texture_uv_index(*texture) : 0;
     const auto* uvs = attribute(primitive, cgltf_attribute_type_texcoord, uv_index);
     require(!textured || uvs, "Base-color texture references a missing TEXCOORD set.");
+    const cgltf_texture_view* roughness = primitive.material && primitive.material->has_pbr_metallic_roughness
+        ? &primitive.material->pbr_metallic_roughness.metallic_roughness_texture : nullptr;
+    const bool roughness_textured = roughness && roughness->texture;
+    const auto* roughness_uvs = roughness_textured
+        ? attribute(primitive, cgltf_attribute_type_texcoord, texture_uv_index(*roughness)) : nullptr;
+    require(!roughness_textured || roughness_uvs, "Roughness texture references a missing TEXCOORD set.");
     require(positions && positions->count > 0 &&
         positions->count <= (std::numeric_limits<std::uint32_t>::max)() / sizeof(Vertex),
         "Vertex buffer exceeds the 32-bit GPU buffer-view size limit.");
     check_attribute(positions, cgltf_type_vec3, positions->count);
     check_attribute(normals, cgltf_type_vec3, positions->count);
     if (uvs) check_attribute(uvs, cgltf_type_vec2, positions->count);
+    if (roughness_uvs) check_attribute(roughness_uvs, cgltf_type_vec2, positions->count);
 
     MeshData mesh;
     mesh.vertices.resize(positions->count);
@@ -115,18 +144,8 @@ MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransfor
         Vertex& vertex = mesh.vertices[index];
         require(cgltf_accessor_read_float(positions, index, vertex.position, 3) &&
             cgltf_accessor_read_float(normals, index, vertex.normal, 3), "Cannot decode vertex attributes.");
-        if (uvs) require(cgltf_accessor_read_float(uvs, index, vertex.uv, 2), "Cannot decode UVs.");
-        if (textured && texture->has_transform)
-        {
-            const auto& uv_transform = texture->transform;
-            const float u = vertex.uv[0] * uv_transform.scale[0];
-            const float v = vertex.uv[1] * uv_transform.scale[1];
-            const float cosine = std::cos(uv_transform.rotation);
-            const float sine = std::sin(uv_transform.rotation);
-            vertex.uv[0] = uv_transform.offset[0] + cosine * u - sine * v;
-            vertex.uv[1] = uv_transform.offset[1] + sine * u + cosine * v;
-        }
-        require(std::isfinite(vertex.uv[0]) && std::isfinite(vertex.uv[1]), "Non-finite UV.");
+        read_texture_uv(uvs, texture, index, vertex.uv);
+        read_texture_uv(roughness_uvs, roughness, index, vertex.roughness_uv);
         std::fill(std::begin(vertex.color), std::end(vertex.color), 1.0f);
         transform.apply(vertex);
     }
@@ -212,6 +231,35 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
         require(selected != nullptr, "GLB needs a default scene (or exactly one scene).");
         ImportedScene result;
         std::vector<int> image_mapping(data->images_count, -1);
+        std::vector<int> data_image_mapping(data->images_count, -1);
+        const auto import_texture = [&](const cgltf_texture* texture, bool srgb,
+            int& destination, std::uint32_t& wrap_u, std::uint32_t& wrap_v)
+        {
+            if (!texture) return;
+            const auto* image = texture->image;
+            require(image && !image->uri && image->buffer_view && image->buffer_view->size > 0 &&
+                image->buffer_view->buffer->data, "Material image must be embedded in the GLB.");
+            require(image->mime_type && (std::strcmp(image->mime_type, "image/png") == 0 ||
+                std::strcmp(image->mime_type, "image/jpeg") == 0), "Expected PNG/JPEG material image.");
+            auto& mapping = srgb ? image_mapping : data_image_mapping;
+            const auto image_index = static_cast<std::size_t>(image - data->images);
+            if (mapping[image_index] < 0)
+            {
+                const auto* view = image->buffer_view;
+                const auto* begin = static_cast<const std::uint8_t*>(view->buffer->data) + view->offset;
+                mapping[image_index] = static_cast<int>(result.images.size());
+                result.images.push_back(ImportedImage{image->name ? image->name : "Image",
+                    std::vector<std::uint8_t>(begin, begin + view->size), srgb});
+            }
+            destination = mapping[image_index];
+            if (texture->sampler)
+            {
+                wrap_u = texture->sampler->wrap_s;
+                wrap_v = texture->sampler->wrap_t;
+            }
+            for (auto wrap : {wrap_u, wrap_v})
+                require(wrap == 10497 || wrap == 33071 || wrap == 33648, "Unsupported texture wrap mode.");
+        };
         result.materials.push_back(Material{"Default"});
         for (cgltf_size i = 0; i < data->materials_count; ++i)
         {
@@ -240,33 +288,10 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
                         "Material base color must be finite and within [0, 1].");
                     material.base_color[channel] = color[channel];
                 }
-                const auto* texture = source.pbr_metallic_roughness.base_color_texture.texture;
-                if (texture)
-                {
-                    const auto* image = texture->image;
-                    require(image && !image->uri && image->buffer_view && image->buffer_view->size > 0 &&
-                        image->buffer_view->buffer->data,
-                        "Base-color image must be embedded in the GLB.");
-                    require(image->mime_type && (std::strcmp(image->mime_type, "image/png") == 0 ||
-                        std::strcmp(image->mime_type, "image/jpeg") == 0), "Expected PNG/JPEG base-color image.");
-                    const auto image_index = static_cast<std::size_t>(image - data->images);
-                    if (image_mapping[image_index] < 0)
-                    {
-                        const auto* view = image->buffer_view;
-                        const auto* begin = static_cast<const std::uint8_t*>(view->buffer->data) + view->offset;
-                        image_mapping[image_index] = static_cast<int>(result.images.size());
-                        result.images.push_back(ImportedImage{image->name ? image->name : "Image",
-                            std::vector<std::uint8_t>(begin, begin + view->size)});
-                    }
-                    material.base_color_image = image_mapping[image_index];
-                    if (texture->sampler)
-                    {
-                        material.wrap_u = texture->sampler->wrap_s;
-                        material.wrap_v = texture->sampler->wrap_t;
-                    }
-                    for (auto wrap : {material.wrap_u, material.wrap_v})
-                        require(wrap == 10497 || wrap == 33071 || wrap == 33648, "Unsupported texture wrap mode.");
-                }
+                import_texture(source.pbr_metallic_roughness.base_color_texture.texture, true,
+                    material.base_color_image, material.wrap_u, material.wrap_v);
+                import_texture(source.pbr_metallic_roughness.metallic_roughness_texture.texture, false,
+                    material.roughness_image, material.roughness_wrap_u, material.roughness_wrap_v);
             }
             result.materials.push_back(std::move(material));
         }

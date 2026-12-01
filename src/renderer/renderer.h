@@ -64,7 +64,7 @@ private:
     void create_scene_texture_resources();
     void create_material_textures();
     void bind_material(UINT draw_index);
-    ComPtr<ID3D12Resource> upload_color_texture(const ImportedImage& image);
+    ComPtr<ID3D12Resource> upload_material_texture(const ImportedImage& image);
     void create_scene_constant_buffers();
     void create_gpu_synchronization_objects();
     void create_scene_target_srvs();

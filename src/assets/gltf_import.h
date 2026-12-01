@@ -12,6 +12,7 @@ struct ImportedImage
 {
     std::string name;
     std::vector<std::uint8_t> encoded_bytes;
+    bool srgb = true; // Color images decode sRGB; roughness images contain linear data.
 };
 
 struct ImportedMesh
@@ -27,14 +28,14 @@ struct ImportedScene
     std::vector<ImportedMesh> meshes;
     // Slot 0 is the white fallback; authored material i occupies slot i + 1.
     std::vector<Material> materials;
-    // Only base-color images are retained. PBR-only maps are deliberately unused.
+    // Base-color and roughness images, deduplicated by source image and color/data role.
     std::vector<ImportedImage> images;
     float bounds_min[3]{};
     float bounds_max[3]{};
 };
 
-// Embedded, uncompressed static GLB triangles, base-color images and UV transforms.
-// Non-PBR: normal/metallic/roughness/specular/IOR maps are not imported.
+// Embedded static GLB triangles, base-color/roughness images and independent UV transforms.
+// Non-PBR: metallic channel is unused; normal/specular/IOR maps are not imported.
 // Converts right-handed glTF positions/normals to our left-handed world (negate Z).
 ImportedScene load_glb_scene(const std::filesystem::path& path);
 }

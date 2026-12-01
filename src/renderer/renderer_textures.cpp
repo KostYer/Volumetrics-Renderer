@@ -52,7 +52,7 @@ std::vector<MipImage> decode_mips(const ImportedImage& image)
         throw_if_failed(decoder->GetFrame(0, &frame), "Cannot read image frame.");
         throw_if_failed(frame->GetSize(&base.width, &base.height), "Cannot read image size.");
         if (base.width == 0 || base.height == 0 || base.width > 8192 || base.height > 8192)
-            throw std::runtime_error("Base-color image dimensions must be 1..8192.");
+            throw std::runtime_error("Material image dimensions must be 1..8192.");
         ComPtr<IWICFormatConverter> converter;
         throw_if_failed(factory->CreateFormatConverter(&converter), "Cannot create RGBA converter.");
         throw_if_failed(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA,
@@ -62,12 +62,13 @@ std::vector<MipImage> decode_mips(const ImportedImage& image)
             base.pixels.data()), "Cannot read image pixels.");
     }
 
-    // Average color in linear space; the GPU will decode the sRGB image when sampling.
+    // Color mips decode/average/encode sRGB. Data mips average the stored values directly.
     std::array<float, 256> decode{};
     for (std::size_t i = 0; i < decode.size(); ++i)
     {
         const float value = float(i) / 255.0f;
-        decode[i] = value <= 0.04045f ? value / 12.92f : std::pow((value + 0.055f) / 1.055f, 2.4f);
+        decode[i] = !image.srgb ? value : (value <= 0.04045f
+            ? value / 12.92f : std::pow((value + 0.055f) / 1.055f, 2.4f));
     }
     std::vector<MipImage> levels;
     levels.push_back(std::move(base));
@@ -99,7 +100,7 @@ std::vector<MipImage> decode_mips(const ImportedImage& image)
                 for (UINT c = 0; c < 4; ++c)
                 {
                     float value = sum[c] / float(count);
-                    if (c < 3) value = value <= 0.0031308f ? 12.92f * value
+                    if (c < 3 && image.srgb) value = value <= 0.0031308f ? 12.92f * value
                         : 1.055f * std::pow(value, 1.0f / 2.4f) - 0.055f;
                     target.pixels[(std::size_t(y) * target.width + x) * 4 + c] =
                         static_cast<std::uint8_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f));
@@ -118,7 +119,7 @@ D3D12_TEXTURE_ADDRESS_MODE address_mode(std::uint32_t wrap)
 }
 }
 
-ComPtr<ID3D12Resource> Renderer::upload_color_texture(const ImportedImage& image)
+ComPtr<ID3D12Resource> Renderer::upload_material_texture(const ImportedImage& image)
 {
     const auto levels = decode_mips(image);
     D3D12_RESOURCE_DESC desc{};
@@ -134,7 +135,7 @@ ComPtr<ID3D12Resource> Renderer::upload_color_texture(const ImportedImage& image
     heap.CreationNodeMask = heap.VisibleNodeMask = 1;
     ComPtr<ID3D12Resource> texture;
     throw_if_failed(device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-        D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texture)), "Cannot create base-color texture.");
+        D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texture)), "Cannot create material texture.");
 
     std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(levels.size());
     UINT64 upload_bytes = 0;
@@ -185,31 +186,36 @@ ComPtr<ID3D12Resource> Renderer::upload_color_texture(const ImportedImage& image
 
 void Renderer::create_material_textures()
 {
-    material_textures_.push_back(upload_color_texture(ImportedImage{"White", {}}));
+    // White is neutral for color and for factor * roughness; UNORM keeps it a data-safe fallback.
+    material_textures_.push_back(upload_material_texture(ImportedImage{"White", {}, false}));
     for (const auto& image : pending_images_)
     {
-        try { material_textures_.push_back(upload_color_texture(image)); }
+        try { material_textures_.push_back(upload_material_texture(image)); }
         catch (const std::exception& error)
         { throw std::runtime_error("Texture '" + image.name + "': " + error.what()); }
     }
-    pending_images_.clear();
-    pending_images_.shrink_to_fit();
     const UINT descriptor_size = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     auto srv = srv_heap_->GetCPUDescriptorHandleForHeapStart();
     srv.ptr += 3 * descriptor_size;
-    for (const auto& texture : material_textures_)
+    for (std::size_t index = 0; index < material_textures_.size(); ++index)
     {
+        const auto& texture = material_textures_[index];
         D3D12_SHADER_RESOURCE_VIEW_DESC view{};
-        view.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+        const bool srgb = index > 0 && pending_images_[index - 1].srgb;
+        view.Format = srgb ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
         view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         view.Texture2D.MipLevels = texture->GetDesc().MipLevels;
         device_->CreateShaderResourceView(texture.Get(), &view, srv);
         srv.ptr += descriptor_size;
     }
+    pending_images_.clear();
+    pending_images_.shrink_to_fit();
     D3D12_DESCRIPTOR_HEAP_DESC heap{};
     heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
-    heap.NumDescriptors = static_cast<UINT>(scene_.materials().size());
+    if (scene_.materials().size() > D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE / 2)
+        throw std::runtime_error("Too many materials for the color/roughness sampler heap.");
+    heap.NumDescriptors = static_cast<UINT>(scene_.materials().size() * 2);
     heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     throw_if_failed(device_->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&material_sampler_heap_)),
         "Cannot create material sampler heap.");
@@ -227,6 +233,10 @@ void Renderer::create_material_textures()
         desc.MaxLOD = D3D12_FLOAT32_MAX;
         device_->CreateSampler(&desc, sampler);
         sampler.ptr += sampler_size;
+        desc.AddressU = address_mode(material.roughness_wrap_u);
+        desc.AddressV = address_mode(material.roughness_wrap_v);
+        device_->CreateSampler(&desc, sampler);
+        sampler.ptr += sampler_size;
     }
 }
 
@@ -240,7 +250,18 @@ void Renderer::bind_material(UINT draw_index)
         device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     command_list_->SetGraphicsRootDescriptorTable(3, srv);
     auto sampler = material_sampler_heap_->GetGPUDescriptorHandleForHeapStart();
-    sampler.ptr += material_index * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+    sampler.ptr += (2 * material_index) * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
     command_list_->SetGraphicsRootDescriptorTable(4, sampler);
+
+    const auto roughness_index = material.roughness_image < 0 ? 0 : std::size_t(material.roughness_image) + 1;
+    auto roughness_srv = srv_heap_->GetGPUDescriptorHandleForHeapStart();
+    roughness_srv.ptr += (3 + roughness_index) *
+        device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    command_list_->SetGraphicsRootDescriptorTable(7, roughness_srv);
+    auto roughness_sampler = material_sampler_heap_->GetGPUDescriptorHandleForHeapStart();
+    roughness_sampler.ptr += (2 * material_index + 1) *
+        device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+    command_list_->SetGraphicsRootDescriptorTable(8, roughness_sampler);
+    // 5.M2 learner: bind roughness_srv and roughness_sampler to root parameters 7 and 8.
 }
 }

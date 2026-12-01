@@ -152,8 +152,17 @@ int main(int argc, char** argv)
 
         // Exercise the new real scene's 32-bit path and image/material ownership.
         const auto tree_scene = vr::load_glb_scene(directory / "assets/scenes/scene_1.glb");
-        require(tree_scene.meshes.size() == 7 && tree_scene.images.size() == 5 &&
-            tree_scene.materials.size() == 6, "Representative scene parts/base-color image selection changed");
+        require(tree_scene.meshes.size() == 7 && tree_scene.images.size() == 9 &&
+            tree_scene.materials.size() == 6, "Representative scene parts/color/roughness image selection changed");
+        for (std::size_t i = 1; i < tree_scene.materials.size(); ++i)
+        {
+            const auto& material = tree_scene.materials[i];
+            require(tree_scene.images.at(material.base_color_image).srgb, "Base color lost sRGB role");
+            if (i < 5)
+                require(material.roughness_image >= 0 && !tree_scene.images.at(material.roughness_image).srgb,
+                    "Stone/bark roughness must use a data image");
+            else require(material.roughness_image == -1, "Leaves should use roughness fallback");
+        }
         std::size_t large_meshes = 0;
         for (const auto& part : tree_scene.meshes)
         {
@@ -169,6 +178,12 @@ int main(int argc, char** argv)
                 "Representative scene lost a base-color texture assignment");
         }
         require(large_meshes == 2, "Expected large bark and leaf parts");
+        for (const auto& part : tree_scene.meshes)
+            if (tree_scene.materials[part.material_index].roughness_image >= 0)
+                for (const auto& vertex : part.geometry.vertices)
+                    require(near(vertex.uv[0], vertex.roughness_uv[0]) &&
+                        near(vertex.uv[1], vertex.roughness_uv[1]),
+                        "Matching authored color/roughness transforms diverged");
 
         // Synthetic UV selection/rotation fixture: TEXCOORD_0 deliberately uses
         // normal data (valid VEC3 when unused); the texture must select set1.
@@ -193,6 +208,49 @@ int main(int argc, char** argv)
             require(near(after.uv[0], 0.25f - before.uv[1] * 3) &&
                 near(after.uv[1], 0.75f + before.uv[0] * 2), "UV set1/rotation/scale/offset failed");
         }
+        // One source image used as color and data requires different mip/view treatment.
+        // Roughness has its own sampler and transform; transform.texCoord overrides the missing set5.
+        auto roughness_bytes = edit_json(textured_bytes, "\"textures\":[{\"source\":0}]",
+            "\"textures\":[{\"source\":0},{\"source\":0,\"sampler\":0}],"
+            "\"samplers\":[{\"wrapS\":33071,\"wrapT\":33648}]");
+        roughness_bytes = edit_json(roughness_bytes, "\"pbrMetallicRoughness\":{",
+            "\"pbrMetallicRoughness\":{\"metallicRoughnessTexture\":{\"index\":1,\"texCoord\":5,"
+            "\"extensions\":{\"KHR_texture_transform\":{\"texCoord\":1,\"offset\":[0.1,0.2],"
+            "\"scale\":[0.5,0.75],\"rotation\":-1.5707963267948966}}},");
+        write_file(scratch, roughness_bytes);
+        const auto roughness_scene = vr::load_glb_scene(scratch);
+        const auto& roughness_material = roughness_scene.materials[1];
+        require(roughness_scene.images.size() == 2 && roughness_material.base_color_image == 0 &&
+            roughness_material.roughness_image == 1 && roughness_scene.images[0].srgb &&
+            !roughness_scene.images[1].srgb &&
+            roughness_scene.images[0].encoded_bytes == roughness_scene.images[1].encoded_bytes,
+            "Shared image must preserve distinct color/data roles");
+        require(roughness_material.wrap_u == 10497 && roughness_material.wrap_v == 10497 &&
+            roughness_material.roughness_wrap_u == 33071 && roughness_material.roughness_wrap_v == 33648,
+            "Color and roughness sampler wrapping must remain independent");
+        for (std::size_t i = 0; i < baseline.meshes[0].geometry.vertices.size(); ++i)
+        {
+            const auto& before = baseline.meshes[0].geometry.vertices[i];
+            const auto& after = roughness_scene.meshes[0].geometry.vertices[i];
+            require(near(after.roughness_uv[0], 0.1f + before.uv[1] * 0.75f) &&
+                near(after.roughness_uv[1], 0.2f - before.uv[0] * 0.5f) &&
+                near(after.uv[0], textured.meshes[0].geometry.vertices[i].uv[0]) &&
+                near(after.uv[1], textured.meshes[0].geometry.vertices[i].uv[1]),
+                "Roughness transform/UV override changed base-color coordinates");
+        }
+        reject(scratch, edit_json(roughness_bytes, "\"texCoord\":1,\"offset\":[0.1,0.2]",
+            "\"texCoord\":5,\"offset\":[0.1,0.2]"), "Roughness texture references a missing TEXCOORD");
+        auto roughness_only = edit_json(original, "\"asset\":",
+            "\"images\":[{\"bufferView\":0,\"mimeType\":\"image/png\"}],"
+            "\"textures\":[{\"source\":0}],\"asset\":");
+        roughness_only = edit_json(roughness_only, "\"pbrMetallicRoughness\":{",
+            "\"pbrMetallicRoughness\":{\"metallicRoughnessTexture\":{\"index\":0},");
+        write_file(scratch, roughness_only);
+        const auto data_only = vr::load_glb_scene(scratch);
+        require(data_only.images.size() == 1 && !data_only.images[0].srgb &&
+            data_only.materials[1].roughness_image == 0 && data_only.materials[1].base_color_image == -1 &&
+            baseline.materials[1].roughness_image == -1,
+            "Roughness-only import and missing-map fallback failed");
         const auto masked_bytes = edit_json(textured_bytes, "\"doubleSided\":true",
             "\"doubleSided\":true,\"alphaMode\":\"MASK\",\"alphaCutoff\":0.35");
         write_file(scratch, masked_bytes);
