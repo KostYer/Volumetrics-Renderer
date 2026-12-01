@@ -165,9 +165,9 @@ float4 pixel_main(PixelInput input, bool front_face : SV_IsFrontFace) : SV_TARGE
     //directional light shadows
      const float lightVisibilityMul = directional_shadow_visibility(input.world_position);
    // return float4(lightVisibilityMul.xxx, 1.0);
-    //end directional light shadows
-    
-    const float shininess = 32;
+    //end directional light shadows  
+    const float material_roughness = saturate(material_params.z);
+    const float shininess = lerp(128.0, 4.0, material_roughness);
     const float specular_str = .35;
    // const float3 direction = normalize(camera_position_world.xyz - world_position.xyz);
     const float3 view_direction = normalize(camera_position_world.xyz - input.world_position.xyz);

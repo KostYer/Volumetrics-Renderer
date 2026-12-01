@@ -25,7 +25,7 @@ struct DrawConstants
 {
     float model[4][4];
     float color_tint[4];
-    float material_params[4]; // X=alpha cutoff (-1 opaque), Y=double-sided.
+    float material_params[4]; // X=alpha cutoff (-1 opaque), Y=double-sided, Z=roughness factor.
 };
 
 static_assert(std::is_standard_layout_v<DrawConstants>);

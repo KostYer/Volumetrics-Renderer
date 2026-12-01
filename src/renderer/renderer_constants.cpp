@@ -66,6 +66,7 @@ DrawConstants Renderer::make_draw_constants(const ObjectTransform& object, const
     std::memcpy(constants.color_tint, material.base_color, sizeof(constants.color_tint));
     constants.material_params[0] = material.alpha_cutoff;
     constants.material_params[1] = material.double_sided ? 1.0f : 0.0f;
+    constants.material_params[2] = material.roughness_factor;
     return constants;
 }
 

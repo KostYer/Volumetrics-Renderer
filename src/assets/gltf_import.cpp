@@ -229,6 +229,10 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
             }
             if (source.has_pbr_metallic_roughness)
             {
+                const float roughness = source.pbr_metallic_roughness.roughness_factor;
+                require(std::isfinite(roughness) && roughness >= 0 && roughness <= 1,
+                    "Material roughness must be finite and within [0, 1].");
+                material.roughness_factor = roughness;
                 const auto& color = source.pbr_metallic_roughness.base_color_factor;
                 for (int channel = 0; channel < 4; ++channel)
                 {

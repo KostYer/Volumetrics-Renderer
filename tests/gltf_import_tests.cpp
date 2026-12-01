@@ -85,6 +85,24 @@ int main(int argc, char** argv)
             require(baseline.meshes[i].material_index == expected_materials[i], "Material assignment changed");
         for (float channel : baseline.materials[0].base_color)
             require(near(channel, 1), "Missing material fallback should be white");
+        require(near(baseline.materials[0].roughness_factor, 1), "Fallback roughness should be one");
+        for (std::size_t i = 1; i < baseline.materials.size(); ++i)
+            require(near(baseline.materials[i].roughness_factor, 0.5f), "Authored roughness was lost");
+        for (const char* value : {"0", "0.25", "1"})
+        {
+            write_file(scratch, edit_json(original, "\"roughnessFactor\":0.5",
+                std::string("\"roughnessFactor\":") + value));
+            const auto varied = vr::load_glb_scene(scratch);
+            require(near(varied.materials[1].roughness_factor, std::stof(value)) &&
+                near(varied.materials[2].roughness_factor, 0.5f),
+                "Roughness value or material association changed");
+        }
+        write_file(scratch, edit_json(original, ",\"roughnessFactor\":0.5", ""));
+        require(near(vr::load_glb_scene(scratch).materials[1].roughness_factor, 1),
+            "Omitted roughnessFactor should use glTF default one");
+        for (const char* value : {"-0.1", "1.1"})
+            reject(scratch, edit_json(original, "\"roughnessFactor\":0.5",
+                std::string("\"roughnessFactor\":") + value), "Material roughness");
         write_file(scratch, edit_json(original, "\"material\":1", "\"material\":0"));
         const auto shared = vr::load_glb_scene(scratch);
         require(shared.meshes[0].material_index == shared.meshes[2].material_index &&
