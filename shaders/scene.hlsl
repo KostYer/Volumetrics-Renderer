@@ -6,6 +6,8 @@ struct VertexInput
     float4 color : COLOR;
     float2 uv : TEXCOORD0;
     float2 roughness_uv : TEXCOORD1;
+    float2 normal_uv : TEXCOORD2;
+    float4 tangent : TANGENT;
 };
 
 struct PixelInput
@@ -16,6 +18,8 @@ struct PixelInput
     float3 world_position : TEXCOORD0;
     float2 uv : TEXCOORD1;
     float2 roughness_uv : TEXCOORD2;
+    float2 normal_uv : TEXCOORD3;
+    float4 tangent : TEXCOORD4;
 };
 
 cbuffer DrawConstants : register(b0)
@@ -58,6 +62,9 @@ SamplerState material_sampler : register(s2);
 Texture2D<float4> roughness_texture : register(t3);
 SamplerState roughness_sampler : register(s3);
 
+Texture2D<float4> normal_texture : register(t4);
+SamplerState normal_sampler : register(s4);
+
 PixelInput vertex_main(VertexInput input)
 {
     const float4 local_position = float4(input.position, 1.0);
@@ -76,6 +83,12 @@ PixelInput vertex_main(VertexInput input)
     output.color = input.color;
     output.uv = input.uv;
     output.roughness_uv = input.roughness_uv;
+    output.normal_uv = input.normal_uv;
+    // Runtime models currently rotate/translate; imported scales are already baked.
+    output.tangent = float4(
+        dot(model_row0.xyz, input.tangent.xyz),
+        dot(model_row1.xyz, input.tangent.xyz),
+        dot(model_row2.xyz, input.tangent.xyz), input.tangent.w);
     output.world_position = world_position.xyz;
     output.normal = float3(
         dot(model_row0.xyz, input.normal),
@@ -83,6 +96,63 @@ PixelInput vertex_main(VertexInput input)
         dot(model_row2.xyz, input.normal));
     return output;
 }
+
+struct SurfaceFrame
+{
+    float3 normal;
+    float3 tangent;
+    float3 bitangent;
+};
+
+SurfaceFrame make_surface_frame(PixelInput input)
+{
+    SurfaceFrame frame;
+    frame.normal = normalize(input.normal);
+    // Interpolation can spoil perpendicularity. Remove T's component along N.
+    float3 tangent_projected = input.tangent.xyz - frame.normal * dot(frame.normal, input.tangent.xyz);
+    if (dot(tangent_projected, tangent_projected) < 1e-8)
+    {
+        const float3 helper_axis = abs(frame.normal.y) < 0.9
+            ? float3(0, 1, 0) : float3(1, 0, 0);
+        tangent_projected = cross(helper_axis, frame.normal);
+    }
+    frame.tangent = normalize(tangent_projected);
+    const float handedness = input.tangent.w < 0.0 ? -1.0 : 1.0;
+    frame.bitangent = cross(frame.normal, frame.tangent) * handedness;
+    return frame;
+}
+
+
+/*Texture2D<float4> normal_texture : register(t4);
+  SamplerState normal_sampler : register(s4);*/
+
+float3 calc_world_normal(float3 mesh_T, float3 mesh_B, float3 mesh_N, float3 texture_N)
+{
+    float3 T1 = texture_N.x * mesh_T;
+    float3 B2 = texture_N.y * mesh_B;
+    float3 N1 = texture_N.z * mesh_N;
+    
+    float3 result = normalize(T1 + B2 + N1);
+    return result;
+}
+
+float3 get_normal(PixelInput input)
+{
+    const SurfaceFrame surface_data = make_surface_frame(input); //N, B, T from mesh
+    if (material_params.w == 0) return surface_data.normal;
+    
+    const float3 sampled_normal = normal_texture.Sample(normal_sampler, input.normal_uv).rgb; //normal from texture map
+    float3 sampled_decoded = sampled_normal * 2 - 1;
+    sampled_decoded = float3(sampled_decoded.x * material_params.w, sampled_decoded.y * material_params.w, sampled_decoded.z); //normals strenght is applyed only to x and y
+    
+    if (all(sampled_decoded == float3(0, 0, 0))) return surface_data.normal;
+    
+    const float3 normal = calc_world_normal(surface_data.tangent, surface_data.bitangent, surface_data.normal,sampled_decoded);
+     
+    return normal;
+}
+// 5.M3b learner: declare normal_texture t4 / normal_sampler s4 and implement get_normal.
+// Scale decoded XY with material_params.w; use make_surface_frame(input) for world axes.
 
 float3 safe_normalize_distance(float3 vector1, float3 vector2) // dividing by zero while normalizing safety
 {
@@ -172,7 +242,8 @@ float get_roughness(PixelInput input)
 float4 pixel_main(PixelInput input, bool front_face : SV_IsFrontFace) : SV_TARGET
 {
     const float4 base_color = sample_base_color(input);
-    float3 normal = normalize(input.normal);
+    float3 normal = get_normal(input);
+  //  float3 normal = normalize(input.normal);
     if (material_params.y > 0.5 && !front_face) normal = -normal;
     const float3 light_direction = normalize(light_direction_world.xyz);
     

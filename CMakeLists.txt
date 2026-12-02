@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(VolumetricsRenderer VERSION 0.1.0
     DESCRIPTION "A C++20 DirectX 12 scene and volumetric rendering learning project"
-    LANGUAGES CXX)
+    LANGUAGES C CXX)
 
 if(NOT WIN32)
     message(FATAL_ERROR "Volumetrics Renderer currently requires Windows and DirectX 12.")
@@ -41,14 +41,18 @@ function(vr_configure_target target)
 endfunction()
 
 # CPU modules can be exercised without creating a window or a D3D12 device.
+add_subdirectory(third_party/mikktspace)
+
 add_library(scene_core STATIC
     src/assets/gltf_import.cpp
+    src/assets/mesh_tangents.cpp
     src/assets/cgltf_impl.cpp
     src/assets/procedural_assets.cpp
     src/math/transforms.cpp
     src/scene/scene.cpp
     src/scene/startup_settings.cpp)
 target_include_directories(scene_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(scene_core PRIVATE mikktspace)
 target_include_directories(scene_core SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cgltf")
 vr_configure_target(scene_core)
 
@@ -89,7 +93,7 @@ target_link_libraries(renderer_dx12 PUBLIC scene_core d3d12 d3dcompiler dxgi win
 vr_configure_target(renderer_dx12)
 
 add_executable(volumetrics_renderer WIN32 src/platform/windows_app.cpp src/platform/window_aspect.cpp)
-target_link_libraries(volumetrics_renderer PRIVATE renderer_dx12)
+target_link_libraries(volumetrics_renderer PRIVATE renderer_dx12 gdi32)
 vr_configure_target(volumetrics_renderer)
 
 # Stage settings and all scene assets on every build, including newly added GLBs.
@@ -136,5 +140,12 @@ if(BUILD_TESTING)
         add_dependencies(renderer_smoke renderer_scene_asset)
         add_test(NAME renderer_gpu_smoke COMMAND renderer_smoke)
         set_tests_properties(renderer_gpu_smoke PROPERTIES LABELS gpu TIMEOUT 60)
+        add_executable(window_startup_tests tests/window_startup_tests.cpp)
+        target_compile_definitions(window_startup_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(window_startup_tests PRIVATE user32)
+        vr_configure_target(window_startup_tests)
+        add_dependencies(window_startup_tests volumetrics_renderer)
+        add_test(NAME window_startup COMMAND window_startup_tests)
+        set_tests_properties(window_startup PROPERTIES LABELS gpu TIMEOUT 120)
     endif()
 endif()

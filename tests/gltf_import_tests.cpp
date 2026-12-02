@@ -1,4 +1,5 @@
 #include "assets/gltf_import.h"
+#include "assets/mesh_tangents.h"
 
 #include <cmath>
 #include <cstring>
@@ -63,6 +64,141 @@ void reject(const std::filesystem::path& path, const std::vector<char>& bytes, c
     }
     throw std::runtime_error("Invalid GLB was accepted");
 }
+
+// Small import-only fixture: authored tangent, two UV sets and a normal-only
+// material. Image bytes are retained by the importer, not decoded in CPU tests.
+std::vector<char> normal_fixture()
+{
+    const float arrays[]{
+        0,0,0, 1,0,0, 0,1,0, // position
+        0,0,1, 0,0,1, 0,0,1, // normal
+        0,0, 1,0, 0,1, // UV0
+        1,0,0,1, 1,0,0,1, 1,0,0,1, // tangent
+        0,0, -1,0, 0,1 // UV1 mirrors U
+    };
+    std::vector<char> binary(reinterpret_cast<const char*>(arrays),
+        reinterpret_cast<const char*>(arrays) + sizeof(arrays));
+    const std::uint16_t indices[]{0,1,2};
+    binary.insert(binary.end(), reinterpret_cast<const char*>(indices),
+        reinterpret_cast<const char*>(indices) + sizeof(indices));
+    binary.resize(180, 0);
+    std::string json = R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2,"TANGENT":3,"TEXCOORD_1":4},"indices":5,"material":0}]}],
+"materials":[{"normalTexture":{"index":0,"texCoord":0,"scale":0.7}}],
+"textures":[{"source":0,"sampler":0}],"samplers":[{"wrapS":33071,"wrapT":33648}],
+"images":[{"bufferView":6,"mimeType":"image/png"}],"buffers":[{"byteLength":180}],
+"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":36},{"buffer":0,"byteOffset":72,"byteLength":24},{"buffer":0,"byteOffset":96,"byteLength":48},{"buffer":0,"byteOffset":144,"byteLength":24},{"buffer":0,"byteOffset":168,"byteLength":6},{"buffer":0,"byteOffset":176,"byteLength":4}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"},{"bufferView":3,"componentType":5126,"count":3,"type":"VEC4"},{"bufferView":4,"componentType":5126,"count":3,"type":"VEC2"},{"bufferView":5,"componentType":5123,"count":3,"type":"SCALAR"}]})";
+    while (json.size() % 4) json.push_back(' ');
+    std::vector<char> result;
+    append_u32(result, 0x46546c67); append_u32(result, 2);
+    append_u32(result, static_cast<std::uint32_t>(28 + json.size() + binary.size()));
+    append_u32(result, static_cast<std::uint32_t>(json.size())); append_u32(result, 0x4e4f534a);
+    result.insert(result.end(), json.begin(), json.end());
+    append_u32(result, static_cast<std::uint32_t>(binary.size())); append_u32(result, 0x004e4942);
+    result.insert(result.end(), binary.begin(), binary.end());
+    return result;
+}
+
+void check_frame(const vr::Vertex& vertex)
+{
+    float tangent_length = 0, perpendicularity = 0;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        tangent_length += vertex.tangent[axis] * vertex.tangent[axis];
+        perpendicularity += vertex.normal[axis] * vertex.tangent[axis];
+    }
+    require(near(tangent_length, 1) && near(perpendicularity, 0) &&
+        std::abs(vertex.tangent[3]) == 1, "Invalid tangent frame");
+}
+
+void check_normal_import(const std::filesystem::path& scratch)
+{
+    const auto fixture = normal_fixture();
+    write_file(scratch, fixture);
+    const auto authored = vr::load_glb_scene(scratch);
+    require(authored.images.size() == 1 && !authored.images[0].srgb &&
+        authored.materials[1].normal_image == 0 && authored.materials[1].roughness_image == -1 &&
+        authored.materials[1].base_color_image == -1 && near(authored.materials[1].normal_scale, 0.7f) &&
+        authored.materials[1].normal_wrap_u == 33071 && authored.materials[1].normal_wrap_v == 33648,
+        "Normal-only data image/scale/sampler import failed");
+    for (const auto& vertex : authored.meshes[0].geometry.vertices)
+    {
+        check_frame(vertex);
+        require(near(vertex.normal[2], -1) && near(vertex.tangent[0], 1) && vertex.tangent[3] == -1,
+            "Z reflection did not transform authored tangent/sign");
+    }
+    write_file(scratch, edit_json(fixture, "\"mesh\":0", "\"mesh\":0,\"scale\":[-2,3,0.5]"));
+    const auto mirrored = vr::load_glb_scene(scratch);
+    for (const auto& vertex : mirrored.meshes[0].geometry.vertices)
+    {
+        check_frame(vertex);
+        require(near(vertex.tangent[0], -1) && vertex.tangent[3] == 1,
+            "Mirrored/nonuniform node lost authored tangent orientation");
+    }
+    write_file(scratch, edit_json(fixture, ",\"TANGENT\":3", ""));
+    const auto generated = vr::load_glb_scene(scratch);
+    for (const auto& vertex : generated.meshes[0].geometry.vertices)
+    {
+        check_frame(vertex);
+        require(near(vertex.tangent[0], 1) && vertex.tangent[3] == -1,
+            "Generated frame differs from authored planar frame");
+    }
+    write_file(scratch, edit_json(fixture, "\"texCoord\":0", "\"texCoord\":1"));
+    const auto other_uv = vr::load_glb_scene(scratch);
+    for (const auto& vertex : other_uv.meshes[0].geometry.vertices)
+    {
+        check_frame(vertex);
+        require(near(vertex.tangent[0], -1) && vertex.tangent[3] == 1,
+            "Normal UV1 did not replace UV0 authored tangent/mirror sign");
+    }
+    auto rotated = edit_json(fixture, "\"texCoord\":0", "\"texCoord\":0,\"extensions\":{"
+        "\"KHR_texture_transform\":{\"rotation\":1.5707963267948966,\"offset\":[0.3,0.2]}}");
+    write_file(scratch, rotated);
+    const auto transformed_uv = vr::load_glb_scene(scratch);
+    for (const auto& vertex : transformed_uv.meshes[0].geometry.vertices)
+    {
+        check_frame(vertex);
+        require(near(vertex.tangent[0], 0) && near(vertex.tangent[1], -1) &&
+            vertex.tangent[3] == -1, "Normal texture rotation did not rotate tangent frame");
+    }
+    write_file(scratch, edit_json(fixture, ",\"scale\":0.7", ""));
+    require(near(vr::load_glb_scene(scratch).materials[1].normal_scale, 1), "Normal scale default lost");
+    write_file(scratch, edit_json(fixture, "\"scale\":0.7", "\"scale\":0"));
+    require(near(vr::load_glb_scene(scratch).materials[1].normal_scale, 0), "Normal scale zero lost");
+    reject(scratch, edit_json(fixture, "\"texCoord\":0", "\"texCoord\":5"),
+        "Normal texture references a missing TEXCOORD");
+    auto bad_tangent = fixture;
+    const auto binary = 28 + read_u32(fixture, 12);
+    const float invalid_sign = 0;
+    std::memcpy(bad_tangent.data() + binary + 96 + 12, &invalid_sign, 4);
+    reject(scratch, bad_tangent, "Tangent W");
+    auto zero_tangent = fixture;
+    std::fill_n(zero_tangent.data() + binary + 96, 12, char{0});
+    reject(scratch, zero_tangent, "Invalid or zero vertex tangent");
+
+    // Mirrored UV triangles sharing vertices need different corner frames, not averaging.
+    vr::MeshData seam;
+    seam.vertices.resize(4);
+    const float positions[4][3]{{0,0,0},{1,0,0},{0,1,0},{-1,0,0}};
+    const float uvs[4][2]{{0,0},{1,0},{0,1},{1,0}};
+    for (int i = 0; i < 4; ++i)
+    {
+        std::copy_n(positions[i], 3, seam.vertices[i].position);
+        seam.vertices[i].normal[2] = 1;
+        std::copy_n(uvs[i], 2, seam.vertices[i].normal_uv);
+    }
+    seam.indices = {0,1,2, 0,2,3};
+    vr::generate_mesh_tangents(seam);
+    require(seam.vertices.size() == 6 && seam.indices[0] != seam.indices[3] &&
+        seam.indices[2] != seam.indices[4], "Mirrored UV seam was not split");
+    require(seam.vertices[seam.indices[0]].tangent[3] == 1 &&
+        seam.vertices[seam.indices[3]].tangent[3] == -1, "Mirrored UV signs were averaged");
+    for (const auto& vertex : seam.vertices) check_frame(vertex);
+    for (auto& vertex : seam.vertices) vertex.normal_uv[0] = vertex.normal_uv[1] = 0;
+    vr::generate_mesh_tangents(seam);
+    for (const auto& vertex : seam.vertices) check_frame(vertex);
+}
 }
 
 int main(int argc, char** argv)
@@ -77,6 +213,9 @@ int main(int argc, char** argv)
         const std::vector<char> original{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
         require(original.size() > 1000, "Missing source scene");
         const auto baseline = vr::load_glb_scene(source);
+        check_normal_import(scratch);
+        for (const auto& material : baseline.materials)
+            require(material.normal_image == -1, "Missing normal map fallback changed");
         require(baseline.materials.size() == 4 && baseline.materials[0].name == "Default" &&
             baseline.materials[1].name == "Material" && baseline.materials[2].name == "Material.002" &&
             baseline.materials[3].name == "Material.003", "Authored material table / fallback changed");
@@ -152,21 +291,28 @@ int main(int argc, char** argv)
 
         // Exercise the new real scene's 32-bit path and image/material ownership.
         const auto tree_scene = vr::load_glb_scene(directory / "assets/scenes/scene_1.glb");
-        require(tree_scene.meshes.size() == 7 && tree_scene.images.size() == 9 &&
-            tree_scene.materials.size() == 6, "Representative scene parts/color/roughness image selection changed");
+        require(tree_scene.meshes.size() == 7 && tree_scene.images.size() == 13 &&
+            tree_scene.materials.size() == 6, "Representative scene parts/color/roughness/normal images changed");
         for (std::size_t i = 1; i < tree_scene.materials.size(); ++i)
         {
             const auto& material = tree_scene.materials[i];
             require(tree_scene.images.at(material.base_color_image).srgb, "Base color lost sRGB role");
             if (i < 5)
+            {
                 require(material.roughness_image >= 0 && !tree_scene.images.at(material.roughness_image).srgb,
                     "Stone/bark roughness must use a data image");
-            else require(material.roughness_image == -1, "Leaves should use roughness fallback");
+                require(material.normal_image >= 0 && !tree_scene.images.at(material.normal_image).srgb &&
+                    near(material.normal_scale, i == 3 ? 2.0f : 1.0f), "Normal image/scale lost");
+            }
+            else require(material.roughness_image == -1 && material.normal_image == -1,
+                "Leaves should use roughness/normal fallback");
         }
         std::size_t large_meshes = 0;
         for (const auto& part : tree_scene.meshes)
         {
             const auto& geometry = part.geometry;
+            if (tree_scene.materials.at(part.material_index).normal_image >= 0)
+                for (const auto& vertex : geometry.vertices) check_frame(vertex);
             const auto max_index = *std::max_element(geometry.indices.begin(), geometry.indices.end());
             require(max_index < geometry.vertices.size(), "Imported index is out of range");
             if (geometry.vertices.size() > 65536)
@@ -240,6 +386,21 @@ int main(int argc, char** argv)
         }
         reject(scratch, edit_json(roughness_bytes, "\"texCoord\":1,\"offset\":[0.1,0.2]",
             "\"texCoord\":5,\"offset\":[0.1,0.2]"), "Roughness texture references a missing TEXCOORD");
+        // Normal and roughness can reuse one linear-data image while retaining
+        // separate coordinates; its color use must still have a distinct view.
+        const auto shared_normal_bytes = edit_json(roughness_bytes, "\"doubleSided\":true",
+            "\"doubleSided\":true,\"normalTexture\":{\"index\":1,\"texCoord\":1}");
+        write_file(scratch, shared_normal_bytes);
+        const auto shared_normal = vr::load_glb_scene(scratch);
+        require(shared_normal.images.size() == 2 && shared_normal.materials[1].normal_image ==
+            shared_normal.materials[1].roughness_image, "Normal/roughness data image was duplicated");
+        for (std::size_t i = 0; i < baseline.meshes[0].geometry.vertices.size(); ++i)
+        {
+            const auto& before = baseline.meshes[0].geometry.vertices[i];
+            const auto& after = shared_normal.meshes[0].geometry.vertices[i];
+            require(near(after.normal_uv[0], before.uv[0]) && near(after.normal_uv[1], before.uv[1]),
+                "Normal coordinates inherited another map's transform");
+        }
         auto roughness_only = edit_json(original, "\"asset\":",
             "\"images\":[{\"bufferView\":0,\"mimeType\":\"image/png\"}],"
             "\"textures\":[{\"source\":0}],\"asset\":");

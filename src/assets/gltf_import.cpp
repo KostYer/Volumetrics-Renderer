@@ -1,4 +1,5 @@
 #include "assets/gltf_import.h"
+#include "assets/mesh_tangents.h"
 #include "cgltf.h"
 
 #include <algorithm>
@@ -31,7 +32,7 @@ void check_attribute(const cgltf_accessor* accessor, cgltf_type type, cgltf_size
     require(accessor && accessor->type == type && accessor->count == count &&
         accessor->component_type == cgltf_component_type_r_32f && !accessor->normalized &&
         !accessor->is_sparse && accessor->buffer_view && accessor->buffer_view->buffer->data,
-        "Expected dense float POSITION/NORMAL/TEXCOORD arrays with matching counts.");
+        "Expected dense float POSITION/NORMAL/TEXCOORD/TANGENT arrays with matching counts.");
 }
 
 // Column-major glTF matrix. Cofactors / determinant form the inverse transpose.
@@ -86,6 +87,29 @@ struct StaticTransform
             vertex.normal[axis] = direction[axis] / length;
         }
     }
+
+    void apply_tangent(Vertex& vertex) const
+    {
+        float direction[3]{};
+        for (int row = 0; row < 3; ++row)
+            for (int col = 0; col < 3; ++col)
+                direction[row] += world[col * 4 + row] * vertex.tangent[col];
+        direction[2] = -direction[2];
+        float projection = 0;
+        for (int axis = 0; axis < 3; ++axis) projection += direction[axis] * vertex.normal[axis];
+        float length_squared = 0;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            direction[axis] -= projection * vertex.normal[axis];
+            length_squared += direction[axis] * direction[axis];
+        }
+        require(std::isfinite(length_squared) && length_squared > 1e-12f,
+            "Invalid or zero vertex tangent.");
+        for (int axis = 0; axis < 3; ++axis)
+            vertex.tangent[axis] = direction[axis] / std::sqrt(length_squared);
+        // Z reflection and mirrored nodes also change the frame's handedness.
+        vertex.tangent[3] *= reverse_winding ? -1.0f : 1.0f;
+    }
 };
 
 int texture_uv_index(const cgltf_texture_view& texture)
@@ -129,6 +153,15 @@ MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransfor
     const auto* roughness_uvs = roughness_textured
         ? attribute(primitive, cgltf_attribute_type_texcoord, texture_uv_index(*roughness)) : nullptr;
     require(!roughness_textured || roughness_uvs, "Roughness texture references a missing TEXCOORD set.");
+    const cgltf_texture_view* normal_map = primitive.material ? &primitive.material->normal_texture : nullptr;
+    const bool normal_textured = normal_map && normal_map->texture;
+    const auto* normal_uvs = normal_textured
+        ? attribute(primitive, cgltf_attribute_type_texcoord, texture_uv_index(*normal_map)) : nullptr;
+    require(!normal_textured || normal_uvs, "Normal texture references a missing TEXCOORD set.");
+    const auto* tangents = normal_textured ? attribute(primitive, cgltf_attribute_type_tangent) : nullptr;
+    // Authored TANGENT describes TEXCOORD_0. Rebuild if the normal map selects a
+    // different set or transformed coordinates; those need their own frame.
+    const bool use_authored_tangents = tangents && texture_uv_index(*normal_map) == 0 && !normal_map->has_transform;
     require(positions && positions->count > 0 &&
         positions->count <= (std::numeric_limits<std::uint32_t>::max)() / sizeof(Vertex),
         "Vertex buffer exceeds the 32-bit GPU buffer-view size limit.");
@@ -136,6 +169,8 @@ MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransfor
     check_attribute(normals, cgltf_type_vec3, positions->count);
     if (uvs) check_attribute(uvs, cgltf_type_vec2, positions->count);
     if (roughness_uvs) check_attribute(roughness_uvs, cgltf_type_vec2, positions->count);
+    if (normal_uvs) check_attribute(normal_uvs, cgltf_type_vec2, positions->count);
+    if (tangents) check_attribute(tangents, cgltf_type_vec4, positions->count);
 
     MeshData mesh;
     mesh.vertices.resize(positions->count);
@@ -146,8 +181,16 @@ MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransfor
             cgltf_accessor_read_float(normals, index, vertex.normal, 3), "Cannot decode vertex attributes.");
         read_texture_uv(uvs, texture, index, vertex.uv);
         read_texture_uv(roughness_uvs, roughness, index, vertex.roughness_uv);
+        read_texture_uv(normal_uvs, normal_map, index, vertex.normal_uv);
+        if (use_authored_tangents)
+        {
+            require(cgltf_accessor_read_float(tangents, index, vertex.tangent, 4), "Cannot decode tangent.");
+            for (float value : vertex.tangent) require(std::isfinite(value), "Non-finite tangent.");
+            require(vertex.tangent[3] == -1 || vertex.tangent[3] == 1, "Tangent W must be -1 or 1.");
+        }
         std::fill(std::begin(vertex.color), std::end(vertex.color), 1.0f);
         transform.apply(vertex);
+        if (use_authored_tangents) transform.apply_tangent(vertex);
     }
 
     const cgltf_accessor* indices = primitive.indices;
@@ -172,6 +215,7 @@ MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransfor
     if (transform.reverse_winding)
         for (cgltf_size index = 0; index < count; index += 3)
             std::swap(mesh.indices[index + 1], mesh.indices[index + 2]);
+    if (normal_textured && !use_authored_tangents) generate_mesh_tangents(mesh);
     return mesh;
 }
 }
@@ -292,6 +336,13 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
                     material.base_color_image, material.wrap_u, material.wrap_v);
                 import_texture(source.pbr_metallic_roughness.metallic_roughness_texture.texture, false,
                     material.roughness_image, material.roughness_wrap_u, material.roughness_wrap_v);
+            }
+            if (source.normal_texture.texture)
+            {
+                require(std::isfinite(source.normal_texture.scale), "Normal scale must be finite.");
+                material.normal_scale = source.normal_texture.scale;
+                import_texture(source.normal_texture.texture, false,
+                    material.normal_image, material.normal_wrap_u, material.normal_wrap_v);
             }
             result.materials.push_back(std::move(material));
         }

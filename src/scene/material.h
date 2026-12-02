@@ -19,5 +19,9 @@ struct Material
     int roughness_image = -1; // Green channel of glTF metallicRoughnessTexture; -1 uses white.
     std::uint32_t roughness_wrap_u = 10497;
     std::uint32_t roughness_wrap_v = 10497;
+    int normal_image = -1; // Linear RGB direction data; absent map uses mesh normal.
+    float normal_scale = 1.0f; // glTF scale: multiply decoded XY, then normalize.
+    std::uint32_t normal_wrap_u = 10497;
+    std::uint32_t normal_wrap_v = 10497;
 };
 }

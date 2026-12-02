@@ -67,6 +67,7 @@ DrawConstants Renderer::make_draw_constants(const ObjectTransform& object, const
     constants.material_params[0] = material.alpha_cutoff;
     constants.material_params[1] = material.double_sided ? 1.0f : 0.0f;
     constants.material_params[2] = material.roughness_factor;
+    constants.material_params[3] = material.normal_image < 0 ? 0 : material.normal_scale;
     return constants;
 }
 

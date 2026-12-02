@@ -213,9 +213,9 @@ void Renderer::create_material_textures()
     pending_images_.shrink_to_fit();
     D3D12_DESCRIPTOR_HEAP_DESC heap{};
     heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
-    if (scene_.materials().size() > D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE / 2)
-        throw std::runtime_error("Too many materials for the color/roughness sampler heap.");
-    heap.NumDescriptors = static_cast<UINT>(scene_.materials().size() * 2);
+    if (scene_.materials().size() > D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE / 3)
+        throw std::runtime_error("Too many materials for the color/roughness/normal sampler heap.");
+    heap.NumDescriptors = static_cast<UINT>(scene_.materials().size() * 3);
     heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     throw_if_failed(device_->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&material_sampler_heap_)),
         "Cannot create material sampler heap.");
@@ -237,6 +237,10 @@ void Renderer::create_material_textures()
         desc.AddressV = address_mode(material.roughness_wrap_v);
         device_->CreateSampler(&desc, sampler);
         sampler.ptr += sampler_size;
+        desc.AddressU = address_mode(material.normal_wrap_u);
+        desc.AddressV = address_mode(material.normal_wrap_v);
+        device_->CreateSampler(&desc, sampler);
+        sampler.ptr += sampler_size;
     }
 }
 
@@ -250,7 +254,7 @@ void Renderer::bind_material(UINT draw_index)
         device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     command_list_->SetGraphicsRootDescriptorTable(3, srv);
     auto sampler = material_sampler_heap_->GetGPUDescriptorHandleForHeapStart();
-    sampler.ptr += (2 * material_index) * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+    sampler.ptr += (3 * material_index) * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
     command_list_->SetGraphicsRootDescriptorTable(4, sampler);
 
     const auto roughness_index = material.roughness_image < 0 ? 0 : std::size_t(material.roughness_image) + 1;
@@ -259,9 +263,19 @@ void Renderer::bind_material(UINT draw_index)
         device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     command_list_->SetGraphicsRootDescriptorTable(7, roughness_srv);
     auto roughness_sampler = material_sampler_heap_->GetGPUDescriptorHandleForHeapStart();
-    roughness_sampler.ptr += (2 * material_index + 1) *
+    roughness_sampler.ptr += (3 * material_index + 1) *
         device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
     command_list_->SetGraphicsRootDescriptorTable(8, roughness_sampler);
-    // 5.M2 learner: bind roughness_srv and roughness_sampler to root parameters 7 and 8.
+    const auto normal_index = material.normal_image < 0 ? 0 : std::size_t(material.normal_image) + 1;
+    auto normal_srv = srv_heap_->GetGPUDescriptorHandleForHeapStart();
+    normal_srv.ptr += (3 + normal_index) *
+        device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    command_list_->SetGraphicsRootDescriptorTable(9, normal_srv);
+    auto normal_sampler = material_sampler_heap_->GetGPUDescriptorHandleForHeapStart();
+    normal_sampler.ptr += (3 * material_index + 2) *
+        device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+    command_list_->SetGraphicsRootDescriptorTable(10, normal_sampler);
+    (void)normal_srv;
+    (void)normal_sampler;
 }
 }

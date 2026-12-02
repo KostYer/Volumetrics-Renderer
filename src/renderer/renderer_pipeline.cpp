@@ -65,12 +65,16 @@ D3D12_DEPTH_STENCIL_DESC enabled_depth_stencil_state()
     return depth_stencil;
 }
 
-constexpr std::array<D3D12_INPUT_ELEMENT_DESC, 5> vertex_input_layout()
+constexpr std::array<D3D12_INPUT_ELEMENT_DESC, 7> vertex_input_layout()
 {
     return {{
         {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, uv),
             D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
         {"TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, roughness_uv),
+            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 2, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, normal_uv),
+            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TANGENT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(Vertex, tangent),
             D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
         {
             "POSITION",
@@ -119,7 +123,7 @@ void Renderer::create_lit_mesh_pipeline()
 
   
     
-    // t0: shadow depth/fullscreen color. t1: material color. t2: camera depth. t3: roughness.
+    // t0: shadow depth/fullscreen color. t1: color. t2: camera depth. t3: roughness. t4: normal.
     D3D12_DESCRIPTOR_RANGE srv_range{};
     srv_range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     srv_range.NumDescriptors = 1;
@@ -140,7 +144,11 @@ void Renderer::create_lit_mesh_pipeline()
     roughness_range.BaseShaderRegister = 3;
     D3D12_DESCRIPTOR_RANGE roughness_sampler_range = sampler_range;
     roughness_sampler_range.BaseShaderRegister = 3;
-    D3D12_ROOT_PARAMETER root_parameters[9]{};
+    D3D12_DESCRIPTOR_RANGE normal_range = srv_range;
+    normal_range.BaseShaderRegister = 4;
+    D3D12_DESCRIPTOR_RANGE normal_sampler_range = sampler_range;
+    normal_sampler_range.BaseShaderRegister = 4;
+    D3D12_ROOT_PARAMETER root_parameters[11]{};
     root_parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     root_parameters[0].Descriptor.ShaderRegister = 0;
     root_parameters[0].Descriptor.RegisterSpace = 0;
@@ -167,6 +175,10 @@ void Renderer::create_lit_mesh_pipeline()
     root_parameters[7].DescriptorTable.pDescriptorRanges = &roughness_range;
     root_parameters[8] = root_parameters[2];
     root_parameters[8].DescriptorTable.pDescriptorRanges = &roughness_sampler_range;
+    root_parameters[9] = root_parameters[2];
+    root_parameters[9].DescriptorTable.pDescriptorRanges = &normal_range;
+    root_parameters[10] = root_parameters[2];
+    root_parameters[10].DescriptorTable.pDescriptorRanges = &normal_sampler_range;
 
     D3D12_STATIC_SAMPLER_DESC sampler_desc{};
     sampler_desc.Filter = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;

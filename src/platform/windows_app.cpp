@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <algorithm>
 #include <chrono>
+#include <future>
 
 using namespace vr;
 
@@ -18,6 +19,8 @@ bool is_key_down(int virtual_key)
 struct WindowState
 {
     Renderer* renderer = nullptr;
+    bool loading = true;
+    bool close_requested = false;
 };
 
 struct WindowOwner
@@ -83,6 +86,31 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
     }
     switch (message)
     {
+    case WM_PAINT:
+        if (state != nullptr && state->loading)
+        {
+            PAINTSTRUCT paint{};
+            HDC context = BeginPaint(window, &paint);
+            RECT area{};
+            GetClientRect(window, &area);
+            FillRect(context, &area, GetSysColorBrush(COLOR_WINDOW));
+            SetBkMode(context, TRANSPARENT);
+            SetTextColor(context, GetSysColor(COLOR_WINDOWTEXT));
+            DrawTextA(context, "Loading scene...", -1, &area, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            EndPaint(window, &paint);
+            return 0;
+        }
+        return DefWindowProc(window, message, w_param, l_param);
+    case WM_CLOSE:
+        if (state != nullptr && state->loading)
+        {
+            // The initializer still owns resources associated with this HWND.
+            // Hide immediately, but retain the HWND until that job has finished.
+            state->close_requested = true;
+            ShowWindow(window, SW_HIDE);
+            return 0;
+        }
+        return DefWindowProc(window, message, w_param, l_param);
     case WM_SIZING:
         constrain_window_sizing(window, w_param, *reinterpret_cast<RECT*>(l_param),
             {static_cast<LONG>(window_width), static_cast<LONG>(window_height)});
@@ -132,6 +160,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, PSTR command
         window_class.hInstance = instance;
         window_class.lpszClassName = class_name;
         window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
+        window_class.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
 
         if (RegisterClassA(&window_class) == 0)
         {
@@ -144,7 +173,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, PSTR command
         HWND window = CreateWindowExA(
             0,
             class_name,
-            "Volumetrics Renderer",
+            "Volumetrics Renderer - Loading scene...",
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -161,10 +190,52 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, PSTR command
             throw std::runtime_error("Failed to create window.");
         }
 
-        renderer.initialize(window);
-        app_state.renderer = &renderer;
-
+        // Scene import/texture upload can take time. Show the window before that
+        // work so a normal launch does not appear to have silently done nothing.
         ShowWindow(window, show_command);
+        UpdateWindow(window);
+
+        // Only the worker touches Renderer until future.get() synchronizes it.
+        // Keep pumping messages: DXGI initialization may itself SendMessage to
+        // this thread, so blocking here on a join would risk a deadlock.
+        auto initialization = std::async(std::launch::async, [&renderer, window] {
+            renderer.initialize(window);
+        });
+        int startup_exit_code = 0;
+        while (initialization.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready)
+        {
+            MSG startup_message{};
+            while (PeekMessage(&startup_message, nullptr, 0, 0, PM_REMOVE))
+            {
+                if (startup_message.message == WM_QUIT)
+                {
+                    app_state.close_requested = true;
+                    startup_exit_code = static_cast<int>(startup_message.wParam);
+                }
+                else
+                {
+                    TranslateMessage(&startup_message);
+                    DispatchMessage(&startup_message);
+                }
+            }
+            MsgWaitForMultipleObjectsEx(0, nullptr, 16, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        }
+        try { initialization.get(); }
+        catch (...)
+        {
+            if (!app_state.close_requested) throw;
+            return startup_exit_code;
+        }
+        if (app_state.close_requested) return startup_exit_code;
+
+        app_state.loading = false;
+        app_state.renderer = &renderer;
+        // WM_SIZE deliberately did not access Renderer during initialization.
+        // Apply the final client size, including a resize/minimize during loading.
+        RECT client{};
+        GetClientRect(window, &client);
+        renderer.resize(static_cast<UINT>(client.right), static_cast<UINT>(client.bottom));
+        SetWindowTextA(window, "Volumetrics Renderer");
 
         using FrameClock = std::chrono::steady_clock;
         auto previous_frame_time = FrameClock::now();
