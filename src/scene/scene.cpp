@@ -145,7 +145,8 @@ void Scene::update_light_from_input(const InputState& input)
 
 void Scene::update_camera_from_input(const InputState& input)
 {
-    const float move_step = camera_move_speed_ * input.delta_seconds;
+    const float speed_multiplier = input.fast_move ? 3.0f : 1.0f;
+    const float move_step = camera_move_speed_ * speed_multiplier * input.delta_seconds;
     constexpr float mouse_rotation_step = 0.005f;
     constexpr float pitch_limit = 89.0f * std::numbers::pi_v<float> / 180.0f;
 
@@ -222,8 +223,30 @@ void Scene::update_camera_from_input(const InputState& input)
         up -= 1.0f;
     }
 
-    camera_position_[0] += ((forward * s) + (right * c)) * move_step;
-    camera_position_[1] += up * move_step;
-    camera_position_[2] += ((forward * c) - (right * s)) * move_step;
+    // Fly along the viewing direction; explicit ascent/descent stays world vertical.
+    const float pitch_sin = std::sin(camera_pitch_radians_);
+    const float pitch_cos = std::cos(camera_pitch_radians_);
+    float move_x = forward * pitch_cos * s + right * c;
+    float move_y = forward * pitch_sin + up;
+    float move_z = forward * pitch_cos * c - right * s;
+
+    // Combining keys must not make diagonal travel faster than single-axis travel.
+    const float move_length = std::sqrt(move_x * move_x + move_y * move_y + move_z * move_z);
+    if (move_length > 1.0f)
+    {
+        move_x /= move_length;
+        move_y /= move_length;
+        move_z /= move_length;
+    }
+    camera_position_[0] += move_x * move_step;
+    camera_position_[1] += move_y * move_step;
+    camera_position_[2] += move_z * move_step;
+
+    // Wheel input is a distance per detent, independent of frame duration.
+    constexpr float scroll_distance = 1.5f;
+    const float scroll_step = input.camera_scroll_steps * scroll_distance * speed_multiplier;
+    camera_position_[0] += pitch_cos * s * scroll_step;
+    camera_position_[1] += pitch_sin * scroll_step;
+    camera_position_[2] += pitch_cos * c * scroll_step;
 }
 }

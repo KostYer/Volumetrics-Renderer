@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <future>
+#include <utility>
 
 using namespace vr;
 
@@ -21,6 +22,7 @@ struct WindowState
     Renderer* renderer = nullptr;
     bool loading = true;
     bool close_requested = false;
+    float pending_scroll_steps = 0.0f;
 };
 
 struct WindowOwner
@@ -38,15 +40,19 @@ struct WindowOwner
     }
 };
 
-InputState poll_input()
+InputState poll_input(HWND window, WindowState& state)
 {
     InputState input{};
+    const float scroll_steps = std::exchange(state.pending_scroll_steps, 0.0f);
+    if (GetForegroundWindow() != window) return input;
+    input.camera_scroll_steps = scroll_steps;
     input.forward = is_key_down('W');
     input.backward = is_key_down('S');
     input.right = is_key_down('D');
     input.left = is_key_down('A');
-    input.up = is_key_down('E');
-    input.down = is_key_down('Q');
+    input.up = is_key_down('E') || is_key_down(VK_SPACE);
+    input.down = is_key_down('Q') || is_key_down(VK_CONTROL);
+    input.fast_move = is_key_down(VK_SHIFT);
     input.reset_camera = is_key_down('R');
     input.culling_key = is_key_down('C');
     input.desaturation_key = is_key_down('G');
@@ -86,6 +92,17 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
     }
     switch (message)
     {
+    case WM_MOUSEWHEEL:
+        if (state != nullptr && !state->loading && GetForegroundWindow() == window)
+        {
+            // Retain fractional detents and combine events until the next frame.
+            state->pending_scroll_steps += static_cast<float>(GET_WHEEL_DELTA_WPARAM(w_param))
+                / static_cast<float>(WHEEL_DELTA);
+        }
+        return 0;
+    case WM_KILLFOCUS:
+        if (state != nullptr) state->pending_scroll_steps = 0.0f;
+        return 0;
     case WM_ERASEBKGND:
         // DirectX owns the client area; never flash a GDI background over it.
         return 1;
@@ -239,7 +256,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, PSTR command
                     std::chrono::duration<float>(now - previous_frame_time).count();
                 previous_frame_time = now;
 
-                InputState input = poll_input();
+                InputState input = poll_input(window, app_state);
                 // Discard excess time after a long stall (e.g. a debugger stop).
                 input.delta_seconds = (std::min)(elapsed_seconds, 0.1f);
                 renderer.render(input);

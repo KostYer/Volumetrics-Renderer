@@ -8,6 +8,8 @@ struct InputState
     float delta_seconds = 0.0f;
     bool forward = false, backward = false, right = false, left = false;
     bool up = false, down = false, reset_camera = false;
+    bool fast_move = false;
+    float camera_scroll_steps = 0.0f; // Signed wheel detents consumed once per frame.
     bool culling_key = false;
     bool desaturation_key = false;
     bool light_left = false, light_right = false, light_up = false, light_down = false;
