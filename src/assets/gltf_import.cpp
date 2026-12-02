@@ -1,4 +1,5 @@
 #include "assets/gltf_import.h"
+#include "assets/gltf_extras.h"
 #include "assets/mesh_tangent_cache.h"
 #include "cgltf.h"
 
@@ -362,7 +363,10 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
             require(!visited[node_index], "Scene hierarchy contains repeated/cyclic nodes.");
             visited[node_index] = true;
             require(!node->skin && !node->has_mesh_gpu_instancing, "Skins/GPU instancing are not supported.");
-            if (node->mesh)
+            // Authoring markers are not surfaces: omit them from camera/shadow
+            // draws and scene framing, but still traverse their children.
+            const bool fog_box = gltf_extras_has_string(node->extras.data, "vr_type", "fog_box");
+            if (node->mesh && !fog_box)
             {
                 const StaticTransform transform(*node);
                 for (cgltf_size i = 0; i < node->mesh->primitives_count; ++i)

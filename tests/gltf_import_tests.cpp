@@ -290,6 +290,29 @@ int main(int argc, char** argv)
             near(parented.meshes[1].geometry.vertices[0].position[2], base.vertices[0].position[2]-4),
             "Parent transform was not applied");
 
+        // A tagged parent hides only its own surface, not its ordinary children.
+        const auto fog_parent = edit_json(parent_bytes, "\"name\":\"Cube\"",
+            R"("name":"Cube","extras":{"nested":{"vr_type":"other"},"vr_type":"fog_box"})");
+        write_file(scratch, fog_parent);
+        const auto hidden = vr::load_glb_scene(scratch);
+        require(hidden.meshes.size() + 1 == parented.meshes.size() &&
+            hidden.meshes[0].name == "Icosphere", "Fog marker hid ordinary child geometry");
+        for (const auto& mesh : hidden.meshes)
+            require(mesh.name != "Cube", "Fog marker reached surface/shadow draw geometry");
+        for (const std::string extras : {
+            R"({"nested":{"vr_type":"fog_box"}})",
+            R"({"vr_type":"fog_box_extra"})", R"({"vr_type":42})"})
+        {
+            write_file(scratch, edit_json(original, "\"name\":\"Cube\"",
+                "\"name\":\"Cube\",\"extras\":" + extras));
+            require(vr::load_glb_scene(scratch).meshes.size() == baseline.meshes.size(),
+                "Unrelated metadata hid an ordinary mesh");
+        }
+        write_file(scratch, edit_json(original, "\"name\":\"Cube\"",
+            R"("name":"Cube","extras": { "vr_type" : "fog_\u0062ox" })"));
+        require(vr::load_glb_scene(scratch).meshes.size() + 1 == baseline.meshes.size(),
+            "Escaped fog marker was not recognized");
+
         // Exercise the new real scene's 32-bit path and image/material ownership.
         const auto import_start = std::chrono::steady_clock::now();
         const auto tree_scene = vr::load_glb_scene(directory / "assets/scenes/scene_1.glb");
@@ -311,6 +334,8 @@ int main(int argc, char** argv)
         }
         require(tree_scene.meshes.size() == 7 && tree_scene.images.size() == 13 &&
             tree_scene.materials.size() == 6, "Representative scene parts/color/roughness/normal images changed");
+        for (const auto& mesh : tree_scene.meshes)
+            require(mesh.name != "VolumeMain", "Real fog box was imported as a surface");
         for (std::size_t i = 1; i < tree_scene.materials.size(); ++i)
         {
             const auto& material = tree_scene.materials[i];

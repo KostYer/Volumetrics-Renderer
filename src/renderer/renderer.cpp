@@ -3,12 +3,21 @@
 #include "platform/startup_trace.h"
 #include <d3d12sdklayers.h>
 
+#include <algorithm>
 #include <exception>
 #include <stdexcept>
 #include <vector>
 
 namespace vr
 {
+namespace
+{
+// Previous background, kept for easy restoration:
+// constexpr float clear_color[] = {0.85f, 0.85f, 0.85f, 1.0f};
+// Reference #3F3F3F after default Reinhard + sRGB output at exposure0.
+constexpr float clear_color[] = {0.052306545f, 0.052306545f, 0.052306545f, 1.0f};
+}
+
 bool Renderer::validate_debug_layer()
 {
     wait_for_gpu();
@@ -228,7 +237,6 @@ void Renderer::render(const InputState& input)
 
     command_list_->OMSetRenderTargets(1, &scene_render_target_view, FALSE, &depth_stencil_view);
 
-    constexpr float clear_color[] = {0.85f, 0.85f, 0.85f, 1.0f};
    
     command_list_->ClearRenderTargetView(scene_render_target_view, clear_color, 0, nullptr);
     command_list_->ClearDepthStencilView(depth_stencil_view, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
@@ -456,10 +464,7 @@ void Renderer::create_scene_color_target()
 
     D3D12_CLEAR_VALUE optimized_clear{};
     optimized_clear.Format = scene_color_format;
-    optimized_clear.Color[0] = 0.0f;//
-    optimized_clear.Color[1] = 0.25f;
-    optimized_clear.Color[2] = 0.85f;
-    optimized_clear.Color[3] = 1.0f;
+    std::copy_n(clear_color, 4, optimized_clear.Color);
    
 
     throw_if_failed(
