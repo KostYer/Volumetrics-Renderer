@@ -110,6 +110,10 @@ void Scene::update(const InputState& input)
 
 void Scene::update_light_from_input(const InputState& input)
 {
+    const float ambient_input = static_cast<float>(input.ambient_brighter) - static_cast<float>(input.ambient_dimmer);
+    ambient_light_intensity_ = input.reset_ambient ? 1.0f
+        : std::clamp(ambient_light_intensity_ + ambient_input * input.delta_seconds, 0.0f, 4.0f);
+
     if (input.point_light_key && !was_point_light_key_down_)
         point_light_.enabled = !point_light_.enabled;
     was_point_light_key_down_ = input.point_light_key;

@@ -63,6 +63,9 @@ InputState poll_input(HWND window, WindowState& state)
     input.light_brighter = is_key_down(VK_PRIOR);
     input.light_dimmer = is_key_down(VK_NEXT);
     input.reset_light = is_key_down(VK_HOME);
+    input.ambient_brighter = is_key_down(VK_OEM_PLUS) || is_key_down(VK_ADD);
+    input.ambient_dimmer = is_key_down(VK_OEM_MINUS) || is_key_down(VK_SUBTRACT);
+    input.reset_ambient = is_key_down('0') || is_key_down(VK_NUMPAD0);
     input.point_light_key = is_key_down('P');
     input.spot_light_key = is_key_down('O');
     input.shadow_preview_key = is_key_down('H');

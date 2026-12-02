@@ -32,6 +32,7 @@ public:
     const DirectionalLight& directional_light() const { return directional_light_; }
     const PointLight& point_light() const { return point_light_; }
     const SpotLight& spot_light() const { return spot_light_; }
+    float ambient_light_intensity() const { return ambient_light_intensity_; }
     bool back_face_culling_enabled() const { return is_back_face_culling_enabled_; }
     bool desaturation_enabled() const { return is_desaturation_enabled_; }
     float exposure_stops() const { return exposure_stops_; }
@@ -43,6 +44,7 @@ private:
     void update_light_from_input(const InputState& input);
     DirectionalLight directional_light_{};
     DirectionalLight default_directional_light_{};
+    float ambient_light_intensity_ = 1.0f; // Multiplier for the existing ambient RGB tint.
     PointLight point_light_{};
     bool was_point_light_key_down_ = false;
     SpotLight spot_light_{};

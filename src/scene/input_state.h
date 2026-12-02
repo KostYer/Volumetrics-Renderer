@@ -14,6 +14,7 @@ struct InputState
     bool desaturation_key = false;
     bool light_left = false, light_right = false, light_up = false, light_down = false;
     bool light_brighter = false, light_dimmer = false, reset_light = false;
+    bool ambient_brighter = false, ambient_dimmer = false, reset_ambient = false;
     bool point_light_key = false;
     bool spot_light_key = false;
     bool shadow_preview_key = false;

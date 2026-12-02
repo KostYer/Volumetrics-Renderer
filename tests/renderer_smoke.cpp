@@ -27,6 +27,32 @@ int main()
         const auto initial_color = renderer.read_scene_color();
         const auto initial_camera_depth = renderer.read_camera_depth();
         const auto initial_encoded_display = renderer.read_presented_color();
+        vr::InputState ambient;
+        ambient.ambient_dimmer = true;
+        ambient.delta_seconds = 1.0f;
+        renderer.render(ambient); // Default multiplier1 -> ambient off.
+        const auto no_ambient = renderer.read_scene_color();
+        bool ambient_changed_pixels = false;
+        for (std::size_t i = 0; i < initial_color.size(); ++i)
+        {
+            if (i % 4 == 3) continue;
+            if (no_ambient[i] > initial_color[i] + 0.001f)
+                throw std::runtime_error("Reducing ambient unexpectedly brightened the scene.");
+            ambient_changed_pixels |= no_ambient[i] < initial_color[i] - 0.001f;
+        }
+        if (!ambient_changed_pixels || renderer.read_camera_depth() != initial_camera_depth)
+            throw std::runtime_error("Ambient control did not change lighting independently of geometry.");
+        ambient = {};
+        ambient.ambient_brighter = true;
+        ambient.delta_seconds = 0.5f;
+        renderer.render(ambient);
+        if (renderer.read_scene_color() == no_ambient)
+            throw std::runtime_error("Increasing ambient did not restore fill lighting.");
+        ambient.reset_ambient = true; // Reset must override held adjustment.
+        renderer.render(ambient);
+        if (renderer.read_scene_color() != initial_color ||
+            renderer.read_presented_color() != initial_encoded_display)
+            throw std::runtime_error("Ambient reset did not reproduce default scene/display pixels.");
         const auto unorm_byte = [](float value)
         {
             return std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f);
