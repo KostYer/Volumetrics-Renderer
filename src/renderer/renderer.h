@@ -21,6 +21,8 @@ public:
     Renderer& operator=(Renderer&&) = delete;
     ~Renderer();
     void initialize(HWND window);
+    // Complete initial GPU drawing before revealing the startup window.
+    void render_first_frame();
     void render(const InputState& input);
     void resize(UINT width, UINT height);
     // Returns false when the debug layer is unavailable; throws on recorded errors.
@@ -63,6 +65,7 @@ private:
     void create_scene_draw_items();
     void create_scene_texture_resources();
     void create_material_textures();
+    std::filesystem::path texture_cache_directory_;
     void bind_material(UINT draw_index);
     ComPtr<ID3D12Resource> upload_material_texture(const ImportedImage& image);
     void create_scene_constant_buffers();

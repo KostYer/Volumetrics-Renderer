@@ -23,7 +23,7 @@ int main()
     {
         vr::Renderer renderer;
         renderer.initialize(window);
-        renderer.render({});
+        renderer.render_first_frame();
         const auto initial_color = renderer.read_scene_color();
         const auto initial_camera_depth = renderer.read_camera_depth();
         const auto initial_encoded_display = renderer.read_presented_color();

@@ -1,5 +1,5 @@
 #include "assets/gltf_import.h"
-#include "assets/mesh_tangents.h"
+#include "assets/mesh_tangent_cache.h"
 #include "cgltf.h"
 
 #include <algorithm>
@@ -135,7 +135,8 @@ void read_texture_uv(const cgltf_accessor* uvs, const cgltf_texture_view* textur
     require(std::isfinite(uv[0]) && std::isfinite(uv[1]), "Non-finite UV.");
 }
 
-MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransform& transform)
+MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransform& transform,
+    const std::filesystem::path& tangent_cache)
 {
     require(primitive.type == cgltf_primitive_type_triangles && !primitive.has_draco_mesh_compression &&
         primitive.targets_count == 0, "Only uncompressed static triangles are supported.");
@@ -215,7 +216,7 @@ MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransfor
     if (transform.reverse_winding)
         for (cgltf_size index = 0; index < count; index += 3)
             std::swap(mesh.indices[index + 1], mesh.indices[index + 2]);
-    if (normal_textured && !use_authored_tangents) generate_mesh_tangents(mesh);
+    if (normal_textured && !use_authored_tangents) generate_mesh_tangents_cached(mesh, tangent_cache);
     return mesh;
 }
 }
@@ -369,7 +370,8 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
                     ImportedMesh mesh;
                     mesh.name = node->name ? node->name : "Mesh";
                     const auto& primitive = node->mesh->primitives[i];
-                    mesh.geometry = decode_primitive(primitive, transform);
+                    mesh.geometry = decode_primitive(primitive, transform,
+                        path.parent_path() / ".renderer-cache" / "tangents");
                     if (primitive.material)
                         mesh.material_index = static_cast<std::size_t>(primitive.material - data->materials) + 1;
                     for (const Vertex& vertex : mesh.geometry.vertices)

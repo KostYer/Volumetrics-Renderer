@@ -8,6 +8,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <algorithm>
+#include <chrono>
 
 namespace
 {
@@ -290,7 +291,24 @@ int main(int argc, char** argv)
             "Parent transform was not applied");
 
         // Exercise the new real scene's 32-bit path and image/material ownership.
+        const auto import_start = std::chrono::steady_clock::now();
         const auto tree_scene = vr::load_glb_scene(directory / "assets/scenes/scene_1.glb");
+        const auto import_end = std::chrono::steady_clock::now();
+        {
+            const auto reloaded = vr::load_glb_scene(directory / "assets/scenes/scene_1.glb");
+            const auto reload_end = std::chrono::steady_clock::now();
+            require(reloaded.meshes.size() == tree_scene.meshes.size(), "Cached scene lost meshes");
+            for (std::size_t i = 0; i < tree_scene.meshes.size(); ++i)
+            {
+                const auto& before = tree_scene.meshes[i].geometry;
+                const auto& after = reloaded.meshes[i].geometry;
+                require(before.indices == after.indices && before.vertices.size() == after.vertices.size() &&
+                    std::memcmp(before.vertices.data(), after.vertices.data(), before.vertices.size() * sizeof(vr::Vertex)) == 0,
+                    "Repeated real-scene import changed geometry/tangent data");
+            }
+            std::cout << "Scene1 import " << std::chrono::duration<double>(import_end - import_start).count()
+                << "s; cached reload " << std::chrono::duration<double>(reload_end - import_end).count() << "s.\n";
+        }
         require(tree_scene.meshes.size() == 7 && tree_scene.images.size() == 13 &&
             tree_scene.materials.size() == 6, "Representative scene parts/color/roughness/normal images changed");
         for (std::size_t i = 1; i < tree_scene.materials.size(); ++i)

@@ -86,21 +86,9 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
     }
     switch (message)
     {
-    case WM_PAINT:
-        if (state != nullptr && state->loading)
-        {
-            PAINTSTRUCT paint{};
-            HDC context = BeginPaint(window, &paint);
-            RECT area{};
-            GetClientRect(window, &area);
-            FillRect(context, &area, GetSysColorBrush(COLOR_WINDOW));
-            SetBkMode(context, TRANSPARENT);
-            SetTextColor(context, GetSysColor(COLOR_WINDOWTEXT));
-            DrawTextA(context, "Loading scene...", -1, &area, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            EndPaint(window, &paint);
-            return 0;
-        }
-        return DefWindowProc(window, message, w_param, l_param);
+    case WM_ERASEBKGND:
+        // DirectX owns the client area; never flash a GDI background over it.
+        return 1;
     case WM_CLOSE:
         if (state != nullptr && state->loading)
         {
@@ -160,7 +148,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, PSTR command
         window_class.hInstance = instance;
         window_class.lpszClassName = class_name;
         window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
-        window_class.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
+        window_class.hbrBackground = nullptr;
 
         if (RegisterClassA(&window_class) == 0)
         {
@@ -190,13 +178,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, PSTR command
             throw std::runtime_error("Failed to create window.");
         }
 
-        // Scene import/texture upload can take time. Show the window before that
-        // work so a normal launch does not appear to have silently done nothing.
-        ShowWindow(window, show_command);
-        UpdateWindow(window);
-
         // Only the worker touches Renderer until future.get() synchronizes it.
-        // Keep pumping messages: DXGI initialization may itself SendMessage to
+        // Keep the window hidden but pump messages: DXGI may itself SendMessage to
         // this thread, so blocking here on a join would risk a deadlock.
         auto initialization = std::async(std::launch::async, [&renderer, window] {
             renderer.initialize(window);
@@ -235,7 +218,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, PSTR command
         RECT client{};
         GetClientRect(window, &client);
         renderer.resize(static_cast<UINT>(client.right), static_cast<UINT>(client.bottom));
+        renderer.render_first_frame();
         SetWindowTextA(window, "Volumetrics Renderer");
+        ShowWindow(window, show_command);
 
         using FrameClock = std::chrono::steady_clock;
         auto previous_frame_time = FrameClock::now();

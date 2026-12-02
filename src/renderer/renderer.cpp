@@ -1,5 +1,6 @@
 #include "renderer/renderer.h"
 #include "renderer/dx12_helpers.h"
+#include "platform/startup_trace.h"
 #include <d3d12sdklayers.h>
 
 #include <exception>
@@ -48,20 +49,26 @@ Renderer::~Renderer()
 
 void Renderer::initialize(HWND window)
 {
+    StartupTimer total("Renderer initialization total");
+    const auto timed = [](const char* label, auto&& work) {
+        StartupTimer timer(label);
+        work();
+    };
     read_initial_window_size(window);
-    const ComPtr<IDXGIFactory4> factory = create_dxgi_factory_with_optional_debug_layer();
-    create_d3d12_device();
+    ComPtr<IDXGIFactory4> factory;
+    timed("DXGI factory", [&] { factory = create_dxgi_factory_with_optional_debug_layer(); });
+    timed("D3D12 device", [&] { create_d3d12_device(); });
     create_direct_command_queue();
-    create_swap_chain_for_window(factory.Get(), window);
+    timed("Swap chain", [&] { create_swap_chain_for_window(factory.Get(), window); });
     frame_index_ = swap_chain_->GetCurrentBackBufferIndex();
 
     create_window_size_dependent_resources();
     create_command_recording_objects();
-    create_lit_mesh_pipeline();
+    timed("Shaders and pipelines", [&] { create_lit_mesh_pipeline(); });
     create_gpu_synchronization_objects();
-    create_scene_mesh_resources();
+    timed("Scene meshes", [&] { create_scene_mesh_resources(); });
     create_scene_draw_items();
-    create_scene_texture_resources(); // Scene color and depth targets must already exist.
+    timed("Scene textures", [&] { create_scene_texture_resources(); }); // Color/depth must already exist.
     create_scene_constant_buffers();
 }
 
@@ -160,6 +167,14 @@ void Renderer::create_window_size_dependent_resources()
 void Renderer::create_gpu_synchronization_objects()
 {
     create_fence();
+}
+
+void Renderer::render_first_frame()
+{
+    InputState input{};
+    input.delta_seconds = 0;
+    render(input);
+    wait_for_gpu();
 }
 
 void Renderer::render(const InputState& input)

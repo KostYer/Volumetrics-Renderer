@@ -2,6 +2,7 @@
 #include "renderer/dx12_helpers.h"
 #include "assets/gltf_import.h"
 #include "scene/startup_settings.h"
+#include "platform/startup_trace.h"
 
 #include <cstring>
 #include <stdexcept>
@@ -20,14 +21,22 @@ void Renderer::create_scene_mesh_resources()
         throw std::runtime_error("Cannot resolve executable path for the scene asset.");
     executable.resize(length);
     const auto path = resolve_startup_scene(std::filesystem::path(executable).parent_path());
-    ImportedScene imported = load_glb_scene(path);
+    texture_cache_directory_ = path.parent_path() / ".renderer-cache" / "textures";
+    ImportedScene imported;
+    {
+        StartupTimer timer("GLB import: " + path.string());
+        imported = load_glb_scene(path);
+    }
     std::memcpy(scene_bounds_min_, imported.bounds_min, sizeof(scene_bounds_min_));
     std::memcpy(scene_bounds_max_, imported.bounds_max, sizeof(scene_bounds_max_));
     if (imported.meshes.size() > (std::numeric_limits<UINT>::max)())
         throw std::length_error("Too many imported draw items.");
     scene_meshes_.reserve(imported.meshes.size());
     for (const ImportedMesh& mesh : imported.meshes)
+    {
+        StartupTimer timer("Mesh upload: " + mesh.name);
         scene_meshes_.push_back(upload_mesh_geometry(mesh.geometry));
+    }
     scene_.set_imported_geometry(imported,
         static_cast<float>(current_width_) / static_cast<float>(current_height_));
     auto defaults_path = path;

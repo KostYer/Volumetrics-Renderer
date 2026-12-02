@@ -44,8 +44,10 @@ endfunction()
 add_subdirectory(third_party/mikktspace)
 
 add_library(scene_core STATIC
+    src/assets/asset_cache.cpp
     src/assets/gltf_import.cpp
     src/assets/mesh_tangents.cpp
+    src/assets/mesh_tangent_cache.cpp
     src/assets/cgltf_impl.cpp
     src/assets/procedural_assets.cpp
     src/math/transforms.cpp
@@ -81,6 +83,7 @@ set_property(SOURCE src/renderer/renderer_pipeline.cpp APPEND PROPERTY OBJECT_DE
     "${CMAKE_CURRENT_BINARY_DIR}/generated/scene_shader_source.h")
 
 add_library(renderer_dx12 STATIC
+    src/assets/texture_mips.cpp
     src/renderer/dx12_helpers.cpp
     src/renderer/renderer.cpp
     src/renderer/renderer_constants.cpp
@@ -127,6 +130,15 @@ if(BUILD_TESTING)
     vr_configure_target(gltf_import_tests)
     add_dependencies(gltf_import_tests renderer_scene_asset)
     add_test(NAME gltf_import COMMAND gltf_import_tests)
+    add_executable(mesh_tangent_cache_tests tests/mesh_tangent_cache_tests.cpp)
+    target_link_libraries(mesh_tangent_cache_tests PRIVATE scene_core)
+    vr_configure_target(mesh_tangent_cache_tests)
+    add_test(NAME mesh_tangent_cache COMMAND mesh_tangent_cache_tests)
+    add_executable(texture_mip_cache_tests tests/texture_mip_cache_tests.cpp)
+    target_link_libraries(texture_mip_cache_tests PRIVATE renderer_dx12)
+    vr_configure_target(texture_mip_cache_tests)
+    add_dependencies(texture_mip_cache_tests renderer_scene_asset)
+    add_test(NAME texture_mip_cache COMMAND texture_mip_cache_tests)
     add_executable(window_resize_tests tests/window_resize_tests.cpp src/platform/window_aspect.cpp)
     target_include_directories(window_resize_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_definitions(window_resize_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)

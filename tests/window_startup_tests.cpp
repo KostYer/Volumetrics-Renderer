@@ -84,34 +84,44 @@ HWND await_loading_window(const Child& child)
         require(WaitForSingleObject(child.process.hProcess, 0) == WAIT_TIMEOUT,
             "Child exited before its loading window appeared.");
         HWND window = find_window(child.process.dwProcessId);
-        if (window && IsWindowVisible(window) && title(window).find("Loading scene") != std::string::npos)
+        if (window && title(window).find("Loading scene") != std::string::npos)
         {
+            require(!IsWindowVisible(window), "Window became visible before initialization completed.");
+            require(GetClassLongPtrA(window, GCLP_HBRBACKGROUND) == 0,
+                "DirectX window must not have a white GDI background brush.");
             check_responsive(window);
             return window;
         }
         Sleep(20);
     }
-    throw std::runtime_error("No visible loading window within ten seconds.");
+    throw std::runtime_error("No hidden startup window within ten seconds.");
 }
 
 void check_successful_startup(const std::filesystem::path& executable)
 {
+    const auto launch_start = std::chrono::steady_clock::now();
     Child child(executable);
     HWND window = await_loading_window(child);
     require(SetWindowPos(window, nullptr, 0, 0, 816, 489,
         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) != FALSE, "Resize during loading failed.");
     const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(50);
-    unsigned loading_responses = 0;
+    unsigned hidden_responses = 0;
     bool ready = false;
     while (std::chrono::steady_clock::now() < limit)
     {
         require(WaitForSingleObject(child.process.hProcess, 0) == WAIT_TIMEOUT, "Child exited during startup.");
         check_responsive(window);
-        if (title(window) == "Volumetrics Renderer") { ready = true; break; }
-        ++loading_responses;
-        Sleep(50);
+        if (IsWindowVisible(window))
+        {
+            require(title(window) == "Volumetrics Renderer", "Window shown while still loading.");
+            ready = true;
+            break;
+        }
+        ++hidden_responses;
+        Sleep(10);
     }
-    require(ready && loading_responses > 0, "Startup did not transition from loading to rendering.");
+    require(ready && hidden_responses > 0, "Startup did not transition from hidden loading to visible rendering.");
+    const auto startup_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - launch_start).count();
     // The first frame and deferred resize must also complete without a modal/error.
     Sleep(250);
     check_responsive(window);
@@ -120,8 +130,8 @@ void check_successful_startup(const std::filesystem::path& executable)
     DWORD exit_code = 0;
     GetExitCodeProcess(child.process.hProcess, &exit_code);
     require(exit_code == 0, "Startup/render/resize child returned an error.");
-    std::cout << "Loading window answered " << loading_responses
-        << " responsiveness probes, survived resize and reached rendering.\n";
+    std::cout << "Startup stayed hidden for " << hidden_responses
+        << " responsiveness probes, survived resize and appeared after the first frame in " << startup_seconds << "s.\n";
 }
 
 void check_close_during_loading(const std::filesystem::path& executable)
@@ -129,15 +139,16 @@ void check_close_during_loading(const std::filesystem::path& executable)
     Child child(executable);
     HWND window = await_loading_window(child);
     PostMessageA(window, WM_CLOSE, 0, 0);
-    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    while (IsWindowVisible(window) && std::chrono::steady_clock::now() < limit) Sleep(20);
-    require(!IsWindowVisible(window), "Close during loading was not acknowledged promptly.");
-    require(WaitForSingleObject(child.process.hProcess, 50000) == WAIT_OBJECT_0,
-        "Loading child did not finish cleanup after close.");
+    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(50);
+    while (WaitForSingleObject(child.process.hProcess, 20) == WAIT_TIMEOUT)
+    {
+        require(!IsWindowVisible(window), "Closed startup window became visible during cleanup.");
+        require(std::chrono::steady_clock::now() < limit, "Loading child did not finish cleanup after close.");
+    }
     DWORD exit_code = 0;
     GetExitCodeProcess(child.process.hProcess, &exit_code);
     require(exit_code == 0, "Close during loading returned an error.");
-    std::cout << "Close during loading hid the window promptly and cleaned up safely.\n";
+    std::cout << "Close during hidden loading cleaned up safely without showing the window.\n";
 }
 }
 
