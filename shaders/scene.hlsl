@@ -30,6 +30,7 @@ cbuffer DrawConstants : register(b0)
     float4 model_row3;
     float4 color_tint;
     float4 material_params;
+    float4 leaf_params;
 };
 
 cbuffer FrameConstants : register(b1)
@@ -216,12 +217,51 @@ float directional_shadow_visibility(float3 world_position)
     return result;
 }
 
+float leaf_noise_hash(float3 cell)
+{
+    return frac(sin(dot(cell, float3(127.1, 311.7, 74.7))) * 43758.5453);
+}
+
+float leaf_color_noise(float3 position)
+{
+    const float3 cell = floor(position);
+    const float3 fraction = frac(position);
+    const float3 blend = fraction * fraction * (3.0 - 2.0 * fraction);
+    const float near_bottom = lerp(leaf_noise_hash(cell),
+        leaf_noise_hash(cell + float3(1, 0, 0)), blend.x);
+    const float near_top = lerp(leaf_noise_hash(cell + float3(0, 1, 0)),
+        leaf_noise_hash(cell + float3(1, 1, 0)), blend.x);
+    const float far_bottom = lerp(leaf_noise_hash(cell + float3(0, 0, 1)),
+        leaf_noise_hash(cell + float3(1, 0, 1)), blend.x);
+    const float far_top = lerp(leaf_noise_hash(cell + float3(0, 1, 1)),
+        leaf_noise_hash(cell + float3(1, 1, 1)), blend.x);
+    return lerp(lerp(near_bottom, near_top, blend.y),
+        lerp(far_bottom, far_top, blend.y), blend.z);
+}
+
+float3 autumn_leaf_color(float3 texture_rgb, float3 world_position)
+{
+    // Linear RGB palette: muted gray-brown, rust and dry ochre.
+    const float3 gray_brown = float3(0.24, 0.205, 0.165);
+    const float3 rust_brown = float3(0.38, 0.145, 0.055);
+    const float3 dry_ochre = float3(0.46, 0.30, 0.12);
+    const float variation = leaf_color_noise(world_position * leaf_params.y);
+    const float3 lower_palette = lerp(gray_brown, rust_brown, saturate(variation * 2.0));
+    const float3 palette = lerp(lower_palette, dry_ochre, saturate(variation * 2.0 - 1.0));
+    // Keep the original veins/detail, removing its green hue. Alpha is untouched.
+    const float texture_value = dot(texture_rgb, float3(0.2126, 0.7152, 0.0722));
+    const float detail = lerp(0.5, 1.3, saturate(texture_value * 2.0));
+    return palette * detail;
+}
+
 float4 sample_base_color(PixelInput input)
 {
     const float4 sampled_color = base_color_texture.Sample(material_sampler, input.uv);
-    const float4 base_color = sampled_color * input.color * color_tint;
+    float4 base_color = sampled_color * input.color * color_tint;
     if (material_params.x >= 0.0)
         clip(base_color.a - material_params.x);
+    if (leaf_params.x > 0.5)
+        base_color.rgb = autumn_leaf_color(sampled_color.rgb, input.world_position) * input.color.rgb * color_tint.rgb;
     return base_color;
 }
 

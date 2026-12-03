@@ -69,6 +69,8 @@ DrawConstants Renderer::make_draw_constants(const ObjectTransform& object, const
     constants.material_params[1] = material.double_sided ? 1.0f : 0.0f;
     constants.material_params[2] = material.roughness_factor;
     constants.material_params[3] = material.normal_image < 0 ? 0 : material.normal_scale;
+    constants.leaf_params[0] = material.autumn_leaves ? 1.0f : 0.0f;
+    constants.leaf_params[1] = 2.0f;
     return constants;
 }
 

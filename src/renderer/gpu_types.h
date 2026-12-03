@@ -26,12 +26,14 @@ struct DrawConstants
     float model[4][4];
     float color_tint[4];
     float material_params[4]; // X=alpha cutoff, Y=double-sided, Z=roughness, W=normal scale (0 if absent).
+    float leaf_params[4]; // X=autumn recolor enabled; Y=world-space noise scale; ZW reserved.
 };
 
 static_assert(std::is_standard_layout_v<DrawConstants>);
 static_assert(offsetof(DrawConstants, color_tint) == 64);
 static_assert(offsetof(DrawConstants, material_params) == 80);
-static_assert(sizeof(DrawConstants) == 96);
+static_assert(offsetof(DrawConstants, leaf_params) == 96);
+static_assert(sizeof(DrawConstants) == 112);
 
 struct FrameShaderConstants
 {

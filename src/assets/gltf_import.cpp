@@ -346,6 +346,14 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
                 import_texture(source.normal_texture.texture, false,
                     material.normal_image, material.normal_wrap_u, material.normal_wrap_v);
             }
+            // This asset's procedural Blender graph exports a green image and
+            // OPAQUE mode. Supply the requested simplified autumn/cutout material.
+            if (material.name == "leaf autumn" && material.base_color_image >= 0)
+            {
+                material.autumn_leaves = true;
+                material.alpha_cutoff = 0.5f;
+                material.double_sided = true;
+            }
             result.materials.push_back(std::move(material));
         }
         std::fill(std::begin(result.bounds_min), std::end(result.bounds_min),

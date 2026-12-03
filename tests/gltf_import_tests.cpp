@@ -336,6 +336,14 @@ int main(int argc, char** argv)
             tree_scene.materials.size() == 6, "Representative scene parts/color/roughness/normal images changed");
         for (const auto& mesh : tree_scene.meshes)
             require(mesh.name != "VolumeMain", "Real fog box was imported as a surface");
+        for (const auto& material : tree_scene.materials)
+        {
+            const bool leaves = material.name == "leaf autumn";
+            require(material.autumn_leaves == leaves, "Autumn override reached an unrelated material");
+            if (leaves)
+                require(near(material.alpha_cutoff, 0.5f) && material.double_sided,
+                    "Autumn leaves lost cutout/two-sided rendering");
+        }
         for (std::size_t i = 1; i < tree_scene.materials.size(); ++i)
         {
             const auto& material = tree_scene.materials[i];
