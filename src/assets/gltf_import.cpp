@@ -146,7 +146,12 @@ MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransfor
     const cgltf_texture_view* texture = primitive.material && primitive.material->has_pbr_metallic_roughness
         ? &primitive.material->pbr_metallic_roughness.base_color_texture : nullptr;
     const bool textured = texture && texture->texture;
-    const int uv_index = textured ? texture_uv_index(*texture) : 0;
+    // Our simplified autumn material uses one complete leaf image per card.
+    // The original Blender graph's rotated/offset mapping clips almost the
+    // entire card with this exported image, so use its untransformed UV0.
+    const bool autumn_leaves = textured && primitive.material->name &&
+        std::strcmp(primitive.material->name, "leaf autumn") == 0;
+    const int uv_index = textured && !autumn_leaves ? texture_uv_index(*texture) : 0;
     const auto* uvs = attribute(primitive, cgltf_attribute_type_texcoord, uv_index);
     require(!textured || uvs, "Base-color texture references a missing TEXCOORD set.");
     const cgltf_texture_view* roughness = primitive.material && primitive.material->has_pbr_metallic_roughness
@@ -181,7 +186,7 @@ MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransfor
         Vertex& vertex = mesh.vertices[index];
         require(cgltf_accessor_read_float(positions, index, vertex.position, 3) &&
             cgltf_accessor_read_float(normals, index, vertex.normal, 3), "Cannot decode vertex attributes.");
-        read_texture_uv(uvs, texture, index, vertex.uv);
+        read_texture_uv(uvs, autumn_leaves ? nullptr : texture, index, vertex.uv);
         read_texture_uv(roughness_uvs, roughness, index, vertex.roughness_uv);
         read_texture_uv(normal_uvs, normal_map, index, vertex.normal_uv);
         if (use_authored_tangents)

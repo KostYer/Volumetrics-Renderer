@@ -132,9 +132,15 @@ void Renderer::create_material_textures()
         desc.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         desc.MaxAnisotropy = 1;
         desc.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
-        desc.MaxLOD = D3D12_FLOAT32_MAX;
+        // Previous: allow all mip levels for every base-color material.
+        // desc.MaxLOD = D3D12_FLOAT32_MAX;
+        // Leaves use mip 0 only, preserving the original alpha-cutout mask.
+        // Linear filtering within that level remains enabled.
+        desc.MaxLOD = material.autumn_leaves ? 0.0f : D3D12_FLOAT32_MAX;
         device_->CreateSampler(&desc, sampler);
         sampler.ptr += sampler_size;
+        // The leaf override applies only to base color/alpha, not data maps.
+        desc.MaxLOD = D3D12_FLOAT32_MAX;
         desc.AddressU = address_mode(material.roughness_wrap_u);
         desc.AddressV = address_mode(material.roughness_wrap_v);
         device_->CreateSampler(&desc, sampler);

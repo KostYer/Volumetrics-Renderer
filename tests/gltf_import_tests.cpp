@@ -336,6 +336,12 @@ int main(int argc, char** argv)
             tree_scene.materials.size() == 6, "Representative scene parts/color/roughness/normal images changed");
         for (const auto& mesh : tree_scene.meshes)
             require(mesh.name != "VolumeMain", "Real fog box was imported as a surface");
+        for (const auto& mesh : tree_scene.meshes)
+            if (tree_scene.materials.at(mesh.material_index).autumn_leaves)
+                for (const auto& vertex : mesh.geometry.vertices)
+                    require((near(vertex.uv[0], 0) || near(vertex.uv[0], 1)) &&
+                        (near(vertex.uv[1], 0) || near(vertex.uv[1], 1)),
+                        "Simplified leaf cards must span the whole image without the Blender mapping transform");
         for (const auto& material : tree_scene.materials)
         {
             const bool leaves = material.name == "leaf autumn";
