@@ -21,6 +21,24 @@ constexpr DXGI_FORMAT back_buffer_format = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr DXGI_FORMAT depth_buffer_format = DXGI_FORMAT_D32_FLOAT;
 constexpr DXGI_FORMAT scene_color_format = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
+// Fullscreen ray inputs, packed as four HLSL 16-byte constant rows.
+struct CameraRayConstants
+{
+    float camera_world_position[3];
+    float ray_preview_enabled;
+    float camera_world_right[3];
+    float ray_half_width;
+    float camera_world_up[3];
+    float ray_half_height;
+    float camera_world_forward[3];
+    float padding;
+};
+static_assert(std::is_standard_layout_v<CameraRayConstants>);
+static_assert(sizeof(CameraRayConstants) == 64);
+static_assert(offsetof(CameraRayConstants, camera_world_right) == 16);
+static_assert(offsetof(CameraRayConstants, camera_world_up) == 32);
+static_assert(offsetof(CameraRayConstants, camera_world_forward) == 48);
+
 struct DrawConstants
 {
     float model[4][4];

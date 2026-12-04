@@ -27,6 +27,56 @@ int main()
         const auto initial_color = renderer.read_scene_color();
         const auto initial_camera_depth = renderer.read_camera_depth();
         const auto initial_encoded_display = renderer.read_presented_color();
+        // Ray preview must encode directions, independently of position and surfaces.
+        vr::InputState ray_toggle;
+        ray_toggle.ray_preview_key = true;
+        renderer.render(ray_toggle);
+        const auto initial_rays = renderer.read_presented_color();
+        if (initial_rays == initial_encoded_display || initial_rays.empty())
+            throw std::runtime_error("Ray preview did not replace scene output.");
+        bool varying_rays = false;
+        for (std::size_t i = 0; i < initial_rays.size(); i += 4)
+        {
+            float length_squared = 0.0f;
+            for (std::size_t channel = 0; channel < 3; ++channel)
+            {
+                const float component = initial_rays[i + channel] / 255.0f * 2.0f - 1.0f;
+                length_squared += component * component;
+                varying_rays |= initial_rays[i + channel] != initial_rays[channel];
+            }
+            // Allow for quantization through the 8-bit diagnostic output.
+            if (std::abs(length_squared - 1.0f) > 0.015f || initial_rays[i + 3] != 255)
+                throw std::runtime_error("Ray preview does not encode unit directions.");
+        }
+        if (!varying_rays || renderer.read_camera_depth() != initial_camera_depth ||
+            renderer.read_scene_color() != initial_color)
+            throw std::runtime_error("Ray preview is uniform or changed source geometry/lighting.");
+        renderer.render(ray_toggle);
+        if (renderer.read_presented_color() != initial_rays)
+            throw std::runtime_error("Held U toggled ray preview repeatedly.");
+        vr::InputState ray_motion;
+        ray_motion.right = true;
+        ray_motion.delta_seconds = 0.1f;
+        renderer.render(ray_motion);
+        if (renderer.read_presented_color() != initial_rays ||
+            renderer.read_camera_depth() == initial_camera_depth)
+            throw std::runtime_error("Camera translation failed or changed ray directions.");
+        ray_motion = {};
+        ray_motion.mouse_down = ray_motion.cursor_valid = true;
+        renderer.render(ray_motion); // Establish drag origin.
+        ray_motion.mouse_x = 100;
+        ray_motion.mouse_y = -40;
+        renderer.render(ray_motion);
+        if (renderer.read_presented_color() == initial_rays)
+            throw std::runtime_error("Camera rotation did not change ray directions.");
+        ray_motion = {};
+        ray_motion.reset_camera = true;
+        renderer.render(ray_motion);
+        if (renderer.read_presented_color() != initial_rays)
+            throw std::runtime_error("Camera reset did not restore ray directions.");
+        renderer.render(ray_toggle);
+        if (renderer.read_presented_color() != initial_encoded_display)
+            throw std::runtime_error("Disabling ray preview did not restore scene output.");
         vr::InputState ambient;
         ambient.ambient_dimmer = true;
         ambient.delta_seconds = 1.0f;

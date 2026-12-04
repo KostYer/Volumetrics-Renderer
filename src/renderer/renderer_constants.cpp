@@ -6,6 +6,25 @@
 
 namespace vr
 {
+CameraRayConstants Renderer::make_camera_ray_constants() const
+{
+    const CameraFrame& frame = scene_.camera_frame();
+    const Mat4 view = make_view_matrix(frame.camera);
+    const float aspect = static_cast<float>(current_width_) / static_cast<float>(current_height_);
+    const Mat4 projection = make_projection_matrix(frame, aspect);
+    CameraRayConstants constants{};
+    std::memcpy(constants.camera_world_position, frame.camera.position, sizeof(constants.camera_world_position));
+    // View-matrix rows contain the camera's world-space right/up/forward axes.
+    std::memcpy(constants.camera_world_right, view.m[0], sizeof(constants.camera_world_right));
+    std::memcpy(constants.camera_world_up, view.m[1], sizeof(constants.camera_world_up));
+    std::memcpy(constants.camera_world_forward, view.m[2], sizeof(constants.camera_world_forward));
+    // Image-plane half extents at one unit of forward distance.
+    constants.ray_half_width = 1.0f / projection.m[0][0];
+    constants.ray_half_height = 1.0f / projection.m[1][1];
+    constants.ray_preview_enabled = ray_preview_enabled_ ? 1.0f : 0.0f;
+    return constants;
+}
+
 void Renderer::update_draw_constants()
 {
     write_frame_constants(scene_.camera_frame());

@@ -20,6 +20,7 @@ struct InputState
     bool shadow_preview_key = false;
     bool camera_depth_preview_key = false;
     bool hdr_debug_key = false;
+    bool ray_preview_key = false;
     bool exposure_down = false, exposure_up = false, reset_exposure = false;
     bool tone_mapping_key = false;
     bool display_encoding_key = false;

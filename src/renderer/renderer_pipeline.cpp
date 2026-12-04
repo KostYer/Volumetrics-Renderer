@@ -148,7 +148,7 @@ void Renderer::create_lit_mesh_pipeline()
     normal_range.BaseShaderRegister = 4;
     D3D12_DESCRIPTOR_RANGE normal_sampler_range = sampler_range;
     normal_sampler_range.BaseShaderRegister = 4;
-    D3D12_ROOT_PARAMETER root_parameters[11]{};
+    D3D12_ROOT_PARAMETER root_parameters[12]{};
     root_parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     root_parameters[0].Descriptor.ShaderRegister = 0;
     root_parameters[0].Descriptor.RegisterSpace = 0;
@@ -179,6 +179,10 @@ void Renderer::create_lit_mesh_pipeline()
     root_parameters[9].DescriptorTable.pDescriptorRanges = &normal_range;
     root_parameters[10] = root_parameters[2];
     root_parameters[10].DescriptorTable.pDescriptorRanges = &normal_sampler_range;
+    root_parameters[11].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    root_parameters[11].Constants.ShaderRegister = 3;
+    root_parameters[11].Constants.Num32BitValues = 16;
+    root_parameters[11].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
     D3D12_STATIC_SAMPLER_DESC sampler_desc{};
     sampler_desc.Filter = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;

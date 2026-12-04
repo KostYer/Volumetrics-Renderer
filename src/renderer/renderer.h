@@ -39,6 +39,8 @@ private:
     UINT last_presented_buffer_ = 0;
     bool hdr_debug_enabled_ = false;
     bool was_hdr_debug_key_down_ = false;
+    bool ray_preview_enabled_ = false;
+    bool was_ray_preview_key_down_ = false;
     bool camera_depth_preview_enabled_ = false;
     bool was_camera_depth_preview_key_down_ = false;
     ComPtr<ID3D12PipelineState> copy_pipeline_state_;
@@ -84,6 +86,7 @@ private:
     void create_draw_constant_buffers();
     void update_draw_constants();
     FrameShaderConstants make_frame_shader_constants(const CameraFrame& frame) const;
+    CameraRayConstants make_camera_ray_constants() const;
     DrawConstants make_draw_constants(
         const ObjectTransform& object,
         const Material& material) const;
