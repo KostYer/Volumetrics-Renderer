@@ -1,4 +1,5 @@
 #include "renderer/renderer.h"
+#include "scene/startup_settings.h"
 
 #include <iostream>
 #include <stdexcept>
@@ -27,6 +28,92 @@ int main()
         const auto initial_color = renderer.read_scene_color();
         const auto initial_camera_depth = renderer.read_camera_depth();
         const auto initial_encoded_display = renderer.read_presented_color();
+        // Integration checks for the shipped scene1 box and startup camera.
+        // Distances below come directly from its authored world-space faces.
+        std::wstring executable(32768, L'\0');
+        const DWORD executable_length = GetModuleFileNameW(nullptr, executable.data(),
+            static_cast<DWORD>(executable.size()));
+        if (executable_length == 0 || executable_length >= executable.size())
+            throw std::runtime_error("Cannot locate fog test scene settings.");
+        executable.resize(executable_length);
+        const auto scene_path = vr::resolve_startup_scene(std::filesystem::path(executable).parent_path());
+        if (scene_path.filename() == "scene_1.glb")
+        {
+            auto defaults_path = scene_path;
+            defaults_path.replace_extension(".ini");
+            const auto defaults = vr::load_scene_defaults(defaults_path);
+            if (!defaults.camera || std::abs(defaults.camera->position[0]) > 0.001f ||
+                std::abs(defaults.camera->position[1] - 6.0f) > 0.001f ||
+                std::abs(defaults.camera->position[2] - 25.0f) > 0.001f ||
+                std::abs(defaults.camera->yaw_radians - 3.14159265f) > 0.001f ||
+                std::abs(defaults.camera->pitch_radians) > 0.001f)
+                throw std::runtime_error("Scene1 camera changed; update fog integration fixture expectations.");
+            RECT client{};
+            GetClientRect(window, &client);
+            const std::size_t width = client.right - client.left;
+            const std::size_t height = client.bottom - client.top;
+            const auto center = ((height / 2) * width + width / 2) * 4;
+            const auto check_center_green = [&](const std::vector<std::uint8_t>& pixels, float length)
+            {
+                const long expected = std::lround((0.15f + 0.85f * std::clamp(length / 50.0f, 0.0f, 1.0f)) * 255);
+                // Center sample is within half a pixel of the exact forward ray.
+                if (pixels[center] != 0 || pixels[center + 2] != 0 ||
+                    std::abs(static_cast<long>(pixels[center + 1]) - expected) > 1)
+                    throw std::runtime_error("Fog center length is wrong in world units (inside clamp/scale).");
+            };
+            vr::InputState fog_toggle;
+            fog_toggle.fog_interval_preview_key = true;
+            renderer.render(fog_toggle);
+            const auto outside = renderer.read_presented_color();
+            check_center_green(outside, 52.765812f);
+            for (std::size_t pixel = 0; pixel < outside.size(); pixel += 4)
+            {
+                if (outside[pixel] != 0 || outside[pixel + 2] != 0 || outside[pixel + 3] != 255)
+                    throw std::runtime_error("Fog preview did not bypass scene/display color processing.");
+            }
+            if (renderer.read_scene_color() != initial_color ||
+                renderer.read_camera_depth() != initial_camera_depth)
+                throw std::runtime_error("Fog preview modified scene targets.");
+            renderer.render(fog_toggle);
+            if (renderer.read_presented_color() != outside)
+                throw std::runtime_error("Held I repeatedly toggled fog preview.");
+            vr::InputState back_up;
+            back_up.camera_scroll_steps = -40; // Far enough back to see around the box.
+            renderer.render(back_up);
+            const auto distant = renderer.read_presented_color();
+            check_center_green(distant, 52.765812f);
+            bool has_miss = false;
+            for (std::size_t pixel = 0; pixel < distant.size(); pixel += 4)
+                has_miss |= distant[pixel + 1] == 0;
+            if (!has_miss)
+                throw std::runtime_error("Distant fog box has no black misses around its silhouette.");
+            vr::InputState reset;
+            reset.reset_camera = true;
+            renderer.render(reset);
+            vr::InputState travel;
+            travel.camera_scroll_steps = 20; // 30 units forward: z25 -> z-5, inside.
+            renderer.render(travel);
+            const auto inside = renderer.read_presented_color();
+            check_center_green(inside, 26.696640f); // Back face z=-31.696640.
+            travel.camera_scroll_steps = 10;
+            renderer.render(travel); // z-20, approaching the exit.
+            const auto near_exit = renderer.read_presented_color();
+            check_center_green(near_exit, 11.696640f);
+            if (near_exit[center + 1] >= inside[center + 1])
+                throw std::runtime_error("Fog preview did not dim toward the exit.");
+            renderer.render(travel); // z-35, entire box behind forward rays.
+            const auto past_box = renderer.read_presented_color();
+            for (std::size_t pixel = 0; pixel < past_box.size(); pixel += 4)
+                if (past_box[pixel] || past_box[pixel + 1] || past_box[pixel + 2])
+                    throw std::runtime_error("Fog box behind the camera still produces an interval.");
+            renderer.render(reset);
+            if (renderer.read_presented_color() != outside)
+                throw std::runtime_error("Camera reset did not restore fog intervals.");
+            renderer.render(fog_toggle);
+            if (renderer.read_presented_color() != initial_encoded_display)
+                throw std::runtime_error("Disabling I did not restore scene output.");
+            std::cout << "Fog intervals: outside, inside world lengths, exit, misses and toggles passed.\n";
+        }
         // Ray preview must encode directions, independently of position and surfaces.
         vr::InputState ray_toggle;
         ray_toggle.ray_preview_key = true;

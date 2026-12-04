@@ -22,6 +22,15 @@ struct ImportedMesh
     std::size_t material_index = 0;
 };
 
+struct ImportedFogBox
+{
+    std::string name;
+    // Bounds stay in authored mesh coordinates; transform accepts renderer world coordinates.
+    float bounds_min[3]{};
+    float bounds_max[3]{};
+    float world_to_local[3][4]{};
+};
+
 struct ImportedScene
 {
     // Static node transforms are baked into these meshes; no runtime hierarchy yet.
@@ -30,6 +39,7 @@ struct ImportedScene
     std::vector<Material> materials;
     // Base-color, roughness and normal images, deduplicated by source and color/data role.
     std::vector<ImportedImage> images;
+    std::vector<ImportedFogBox> fog_boxes;
     float bounds_min[3]{};
     float bounds_max[3]{};
 };

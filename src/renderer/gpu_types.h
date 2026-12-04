@@ -39,6 +39,18 @@ static_assert(offsetof(CameraRayConstants, camera_world_right) == 16);
 static_assert(offsetof(CameraRayConstants, camera_world_up) == 32);
 static_assert(offsetof(CameraRayConstants, camera_world_forward) == 48);
 
+struct FogBoxConstants
+{
+    float world_to_local[3][4]{};
+    float bounds_min[3]{};
+    float present = 0;
+    float bounds_max[3]{};
+    float preview_enabled = 0;
+};
+static_assert(sizeof(FogBoxConstants) == 80);
+static_assert(offsetof(FogBoxConstants, bounds_min) == 48);
+static_assert(offsetof(FogBoxConstants, bounds_max) == 64);
+
 struct DrawConstants
 {
     float model[4][4];

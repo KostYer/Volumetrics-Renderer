@@ -40,6 +40,9 @@ private:
     bool hdr_debug_enabled_ = false;
     bool was_hdr_debug_key_down_ = false;
     bool ray_preview_enabled_ = false;
+    FogBoxConstants fog_box_constants_{};
+    bool fog_interval_preview_enabled_ = false;
+    bool was_fog_interval_preview_key_down_ = false;
     bool was_ray_preview_key_down_ = false;
     bool camera_depth_preview_enabled_ = false;
     bool was_camera_depth_preview_key_down_ = false;

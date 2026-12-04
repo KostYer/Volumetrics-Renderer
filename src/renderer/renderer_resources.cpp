@@ -28,6 +28,16 @@ void Renderer::create_scene_mesh_resources()
         imported = load_glb_scene(path);
     }
     std::memcpy(scene_bounds_min_, imported.bounds_min, sizeof(scene_bounds_min_));
+    if (imported.fog_boxes.size() > 1)
+        throw std::runtime_error("This renderer currently supports one fog_box marker per scene.");
+    if (!imported.fog_boxes.empty())
+    {
+        const auto& box = imported.fog_boxes.front();
+        std::memcpy(fog_box_constants_.world_to_local, box.world_to_local, sizeof(box.world_to_local));
+        std::memcpy(fog_box_constants_.bounds_min, box.bounds_min, sizeof(box.bounds_min));
+        std::memcpy(fog_box_constants_.bounds_max, box.bounds_max, sizeof(box.bounds_max));
+        fog_box_constants_.present = 1.0f;
+    }
     std::memcpy(scene_bounds_max_, imported.bounds_max, sizeof(scene_bounds_max_));
     if (imported.meshes.size() > (std::numeric_limits<UINT>::max)())
         throw std::length_error("Too many imported draw items.");

@@ -113,6 +113,51 @@ struct StaticTransform
     }
 };
 
+ImportedFogBox decode_fog_box(const cgltf_node& node)
+{
+    require(node.mesh != nullptr, "Fog box marker requires a mesh defining its local bounds.");
+    const StaticTransform transform(node);
+    ImportedFogBox box;
+    box.name = node.name ? node.name : "FogBox";
+    std::fill(std::begin(box.bounds_min), std::end(box.bounds_min),
+        (std::numeric_limits<float>::max)());
+    std::fill(std::begin(box.bounds_max), std::end(box.bounds_max),
+        (std::numeric_limits<float>::lowest)());
+    for (cgltf_size part = 0; part < node.mesh->primitives_count; ++part)
+    {
+        const auto& primitive = node.mesh->primitives[part];
+        require(primitive.targets_count == 0, "Fog box morph targets are unsupported.");
+        const auto* positions = attribute(primitive, cgltf_attribute_type_position);
+        require(positions && positions->count > 0, "Fog box has no positions.");
+        check_attribute(positions, cgltf_type_vec3, positions->count);
+        for (cgltf_size index = 0; index < positions->count; ++index)
+        {
+            float position[3];
+            require(cgltf_accessor_read_float(positions, index, position, 3), "Cannot read fog bounds.");
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                require(std::isfinite(position[axis]), "Non-finite fog bounds.");
+                box.bounds_min[axis] = (std::min)(box.bounds_min[axis], position[axis]);
+                box.bounds_max[axis] = (std::max)(box.bounds_max[axis], position[axis]);
+            }
+        }
+    }
+    for (int row = 0; row < 3; ++row)
+    {
+        require(box.bounds_max[row] > box.bounds_min[row], "Fog box must have nonzero extent on every axis.");
+        for (int col = 0; col < 3; ++col)
+        {
+            // normal is inverse-transpose: transpose it to obtain the inverse.
+            const float inverse = transform.normal[col][row];
+            box.world_to_local[row][col] = inverse * (col == 2 ? -1.0f : 1.0f);
+            box.world_to_local[row][3] -= inverse * transform.world[12 + col];
+        }
+        for (float value : box.world_to_local[row])
+            require(std::isfinite(value), "Non-finite fog inverse transform.");
+    }
+    return box;
+}
+
 int texture_uv_index(const cgltf_texture_view& texture)
 {
     return texture.has_transform && texture.transform.has_texcoord
@@ -379,6 +424,7 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
             // Authoring markers are not surfaces: omit them from camera/shadow
             // draws and scene framing, but still traverse their children.
             const bool fog_box = gltf_extras_has_string(node->extras.data, "vr_type", "fog_box");
+            if (fog_box) result.fog_boxes.push_back(decode_fog_box(*node));
             if (node->mesh && !fog_box)
             {
                 const StaticTransform transform(*node);

@@ -295,6 +295,37 @@ int main(int argc, char** argv)
             R"("name":"Cube","extras":{"nested":{"vr_type":"other"},"vr_type":"fog_box"})");
         write_file(scratch, fog_parent);
         const auto hidden = vr::load_glb_scene(scratch);
+        require(baseline.fog_boxes.empty() && hidden.fog_boxes.size() == 1,
+            "Fog marker metadata was lost or invented");
+        // Compare against the existing baked surface path under a rotated,
+        // mirrored, nonuniform transform and translation.
+        auto rotated_parent = edit_json(parent_bytes, "\"name\":\"Cube\"",
+            R"("name":"Cube","scale":[-2,3,0.5],"rotation":[0,0.7071067812,0,0.7071067812])");
+        write_file(scratch, rotated_parent);
+        const auto rotated_surfaces = vr::load_glb_scene(scratch);
+        auto rotated_marker = edit_json(rotated_parent, "\"name\":\"Cube\"",
+            R"("name":"Cube","extras":{"vr_type":"fog_box"})");
+        write_file(scratch, rotated_marker);
+        const auto rotated_fog = vr::load_glb_scene(scratch);
+        const auto& inverse_box = rotated_fog.fog_boxes.at(0);
+        for (std::size_t index = 0; index < baseline.meshes[0].geometry.vertices.size(); ++index)
+        {
+            const auto& world = rotated_surfaces.meshes[0].geometry.vertices[index];
+            const auto& local = baseline.meshes[0].geometry.vertices[index];
+            for (int row = 0; row < 3; ++row)
+            {
+                float recovered = inverse_box.world_to_local[row][3];
+                for (int col = 0; col < 3; ++col)
+                    recovered += inverse_box.world_to_local[row][col] * world.position[col];
+                require(near(recovered, local.position[row] * (row == 2 ? -1.0f : 1.0f)),
+                    "Fog inverse disagrees with baked geometry transform");
+                require(recovered >= inverse_box.bounds_min[row] - 0.0001f &&
+                    recovered <= inverse_box.bounds_max[row] + 0.0001f,
+                    "Fog bounds ignored authored mesh positions");
+            }
+        }
+        reject(scratch, edit_json(fog_parent, "\"name\":\"Cube\"",
+            R"("name":"Cube","scale":[0,1,1])"), "singular");
         require(hidden.meshes.size() + 1 == parented.meshes.size() &&
             hidden.meshes[0].name == "Icosphere", "Fog marker hid ordinary child geometry");
         for (const auto& mesh : hidden.meshes)
@@ -336,6 +367,19 @@ int main(int argc, char** argv)
             tree_scene.materials.size() == 6, "Representative scene parts/color/roughness/normal images changed");
         for (const auto& mesh : tree_scene.meshes)
             require(mesh.name != "VolumeMain", "Real fog box was imported as a surface");
+        require(tree_scene.fog_boxes.size() == 1 && tree_scene.fog_boxes[0].name == "VolumeMain",
+            "Real fog region was not retained");
+        const auto& real_box = tree_scene.fog_boxes[0];
+        const float center[]{0.0f, 6.019477f, -5.313734f};
+        for (int row = 0; row < 3; ++row)
+        {
+            require(near(real_box.bounds_min[row], -1) && near(real_box.bounds_max[row], 1),
+                "Real fog local bounds changed");
+            float local_center = real_box.world_to_local[row][3];
+            for (int col = 0; col < 3; ++col)
+                local_center += real_box.world_to_local[row][col] * center[col];
+            require(near(local_center, 0), "Real fog center/handedness is incorrect");
+        }
         for (const auto& mesh : tree_scene.meshes)
             if (tree_scene.materials.at(mesh.material_index).autumn_leaves)
                 for (const auto& vertex : mesh.geometry.vertices)

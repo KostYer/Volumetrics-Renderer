@@ -13,7 +13,14 @@ cbuffer CameraRaySettings : register(b3)
     float camera_ray_padding;
 };
 
-// 6.2 learner: add camera_ray_direction(float2 uv), then visualize it in copy_pixel.
+cbuffer FogBoxSettings : register(b4)
+{
+    row_major float3x4 fog_world_to_local;
+    float3 fog_bounds_min;
+    float fog_box_present;
+    float3 fog_bounds_max;
+    float fog_interval_preview_enabled;
+};
 
 float3 camera_ray_direction(float2 uv)
 {
@@ -40,6 +47,77 @@ float3 camera_ray_direction(float2 uv)
 }
 
 
+
+// One slab is the space between two parallel planes along a single local axis.
+// Output distances retain the world-ray parameter; local direction is NOT normalized.
+bool slab_interval(float origin, float direction, float lower, float upper,
+    out float axis_enter, out float axis_exit)
+{
+    axis_enter = -1e30;
+    axis_exit = 1e30;
+    if (direction == 0.0)
+    {
+        // A parallel ray either stays in this slab forever or never reaches it.
+        return origin >= lower && origin <= upper;
+    }
+    float first_plane = (lower - origin) / direction;
+    float second_plane = (upper - origin) / direction;
+    axis_enter = min(first_plane, second_plane);
+    axis_exit = max(first_plane, second_plane);
+    return true;
+}
+
+bool intersect_fog_box(float3 local_origin, float3 local_direction,
+    out float enter_distance, out float exit_distance)
+{
+    float x_enter, x_exit;
+    bool x_valid = slab_interval(
+        local_origin.x, local_direction.x,
+        fog_bounds_min.x, fog_bounds_max.x,
+        x_enter, x_exit);
+    
+    if (!x_valid) return false;
+    
+    float y_enter, y_exit;
+    bool y_valid = slab_interval(
+        local_origin.y, local_direction.y,
+        fog_bounds_min.y, fog_bounds_max.y,
+        y_enter, y_exit);
+    
+    if (!y_valid) return false;
+    
+    float z_enter, z_exit;
+    bool z_valid = slab_interval(
+        local_origin.z, local_direction.z,
+        fog_bounds_min.z, fog_bounds_max.z,
+        z_enter, z_exit);
+    
+    if (!z_valid) return false;
+    // 6.3 learner-owned: use slab_interval for X/Y/Z, reject a failed slab,
+    // combine their intervals, clamp entry to the forward ray, and reject
+    // an empty/zero-length overlap. These outputs are world distances.
+    enter_distance = max(x_enter, max(y_enter, z_enter));
+    exit_distance = min(x_exit, min(y_exit, z_exit));
+    enter_distance = clamp(enter_distance, 0.0, max(0,enter_distance));
+    
+    return exit_distance > enter_distance;  
+}
+
+float4 fog_interval_preview(float2 uv)
+{
+    if (fog_box_present < 0.5) return float4(0, 0, 0, 1);
+    
+    float3 world_direction = camera_ray_direction(uv);
+    float3 local_origin = mul(fog_world_to_local, float4(camera_world_position, 1.0));
+    float3 local_direction = mul(fog_world_to_local, float4(world_direction, 0.0));
+    float enter_distance, exit_distance;
+    if (!intersect_fog_box(local_origin, local_direction, enter_distance, exit_distance))
+        return float4(0, 0, 0, 1);
+    float distance_inside = exit_distance - enter_distance;
+    // 50 world units reaches full green; the offset keeps short hits visible.
+    float brightness = 0.15 + 0.85 * saturate(distance_inside / 50.0);
+    return float4(0, brightness, 0, 1);
+}
 
 cbuffer OutputSettings : register(b2)
 {
@@ -112,6 +190,7 @@ Texture2D<float> camera_depth : register(t2);
 
 float4 copy_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET
 {
+    if (fog_interval_preview_enabled > 0.5) return fog_interval_preview(uv);
     if (ray_preview_enabled > 0.5)
     {
         float3 direction = camera_ray_direction(uv);

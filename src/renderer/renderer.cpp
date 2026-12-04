@@ -208,6 +208,9 @@ void Renderer::render(const InputState& input)
     if (input.ray_preview_key && !was_ray_preview_key_down_)
         ray_preview_enabled_ = !ray_preview_enabled_;
     was_ray_preview_key_down_ = input.ray_preview_key;
+    if (input.fog_interval_preview_key && !was_fog_interval_preview_key_down_)
+        fog_interval_preview_enabled_ = !fog_interval_preview_enabled_;
+    was_fog_interval_preview_key_down_ = input.fog_interval_preview_key;
     const bool desaturate = scene_.desaturation_enabled();
 
     throw_if_failed(
@@ -289,7 +292,8 @@ void Renderer::render(const InputState& input)
     command_list_->SetDescriptorHeaps(2, fullscreen_heaps);
     command_list_->SetPipelineState(camera_depth_preview_enabled_
         ? camera_depth_preview_pipeline_state_.Get()
-        : (desaturate && !ray_preview_enabled_) ? fullscreen_pipeline_state_.Get() : copy_pipeline_state_.Get());
+        : (desaturate && !ray_preview_enabled_ && !fog_interval_preview_enabled_)
+            ? fullscreen_pipeline_state_.Get() : copy_pipeline_state_.Get());
     const auto color_srv = srv_heap_->GetGPUDescriptorHandleForHeapStart();
     auto camera_depth_srv = color_srv;
     camera_depth_srv.ptr += 2 * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -304,6 +308,8 @@ void Renderer::render(const InputState& input)
         6, scene_.display_encoding_enabled() ? 1u : 0u, 3); // b2 fourth value
     const CameraRayConstants camera_rays = make_camera_ray_constants();
     command_list_->SetGraphicsRoot32BitConstants(11, 16, &camera_rays, 0); // b3
+    fog_box_constants_.preview_enabled = fog_interval_preview_enabled_ ? 1.0f : 0.0f;
+    command_list_->SetGraphicsRoot32BitConstants(12, 20, &fog_box_constants_, 0); // b4
     command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     command_list_->DrawInstanced(3, 1, 0, 0);
 
