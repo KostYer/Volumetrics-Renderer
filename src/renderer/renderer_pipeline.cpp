@@ -303,8 +303,8 @@ void Renderer::create_lit_mesh_pipeline()
     throw_if_failed(
         device_->CreateGraphicsPipelineState(&fullscreen_desc, IID_PPV_ARGS(&fullscreen_pipeline_state_)),
         "Failed to create fullscreen graphics pipeline state.");
-    const auto copy_shader = compile_shader(scene_output_shader_source, "copy_pixel", "ps_5_0");
-    fullscreen_desc.PS = {copy_shader->GetBufferPointer(), copy_shader->GetBufferSize()};
+    const auto scene_output_shader = compile_shader(scene_output_shader_source, "scene_output_pixel", "ps_5_0");
+    fullscreen_desc.PS = {scene_output_shader->GetBufferPointer(), scene_output_shader->GetBufferSize()};
     throw_if_failed(device_->CreateGraphicsPipelineState(&fullscreen_desc, IID_PPV_ARGS(&copy_pipeline_state_)),
         "Failed to create scene copy pipeline.");
     const auto camera_depth_shader = compile_shader(scene_output_shader_source, "camera_depth_preview", "ps_5_0");

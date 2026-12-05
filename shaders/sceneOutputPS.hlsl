@@ -4,7 +4,7 @@ SamplerState scene_sampler : register(s0);
 cbuffer CameraRaySettings : register(b3)
 {
     float3 camera_world_position;
-    float ray_preview_enabled; // U toggles 0/1; learner preview goes in copy_pixel.
+    float ray_preview_enabled; // U toggles 0/1; learner preview goes in scene_output_pixel.
     float3 camera_world_right;
     float ray_half_width; // Half width of an image plane one unit forward.
     float3 camera_world_up;
@@ -98,7 +98,7 @@ bool intersect_fog_box(float3 local_origin, float3 local_direction,
     // an empty/zero-length overlap. These outputs are world distances.
     enter_distance = max(x_enter, max(y_enter, z_enter));
     exit_distance = min(x_exit, min(y_exit, z_exit));
-    enter_distance = clamp(enter_distance, 0.0, max(0,enter_distance));
+    enter_distance = max(0,enter_distance);
     
     return exit_distance > enter_distance;  
 }
@@ -116,12 +116,12 @@ float4 fog_interval_preview(float2 uv)
     float distance_inside = exit_distance - enter_distance;
     // 50 world units reaches full green; the offset keeps short hits visible.
     float brightness = 0.15 + 0.85 * saturate(distance_inside / 50.0);
-    return float4(0, brightness, 0, 1);
+    return float4(0, 0, brightness, 1);
 }
 
 cbuffer OutputSettings : register(b2)
 {
-    uint hdr_debug_enabled; // K toggles 0/1; used by the learner's copy_pixel diagnostic.
+    uint hdr_debug_enabled; // K toggles 0/1; used by the learner's scene_output_pixel diagnostic.
     float exposure_stops; // 1/2 adjust down/up; 3 resets to zero.
     uint tone_map_enabled; // T toggles 0/1;  enables tonemapping
     uint display_encoding_enabled; // V toggles 0/1; starts enabled.
@@ -188,7 +188,7 @@ float4 desaturate_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : 
 // Camera depth uses the same pixel grid as scene color, with no filtering.
 Texture2D<float> camera_depth : register(t2);
 
-float4 copy_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET
+float4 scene_output_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET
 {
     if (fog_interval_preview_enabled > 0.5) return fog_interval_preview(uv);
     if (ray_preview_enabled > 0.5)
