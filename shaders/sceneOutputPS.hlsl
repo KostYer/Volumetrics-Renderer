@@ -109,23 +109,28 @@ bool intersect_fog_box(float3 local_origin, float3 local_direction,
     return exit_distance > enter_distance;  
 }
 
-float reject_geometry()
+float fog_transmittance(float distance_inside)
 {
+    float transmittance = 1.0f;
+ 
+    if (distance_inside < 0) return transmittance;
     
-    
-    return 0.f;
+    float extinction_per_world_unit = 0.08;
+  
+    transmittance = exp(-extinction_per_world_unit * distance_inside);
+    return transmittance;
 }
 
 float4 fog_interval_preview(float2 uv, float2 pixel_position)
 {
-    if (fog_box_present < 0.5) return float4(0, 0, 0, 1);
+    if (fog_box_present < 0.5) return fog_transmittance(-1.0f);
     
     float3 world_direction = camera_ray_direction(uv);
     float3 local_origin = mul(fog_world_to_local, float4(camera_world_position, 1.0));
     float3 local_direction = mul(fog_world_to_local, float4(world_direction, 0.0));
     float enter_distance, exit_distance;
     if (!intersect_fog_box(local_origin, local_direction, enter_distance, exit_distance))
-        return float4(0, 0, 0, 1);
+        return fog_transmittance(-1.0f);
     
     float depth = camera_depth.Load(int3(int2(pixel_position), 0));
     
@@ -143,15 +148,17 @@ float4 fog_interval_preview(float2 uv, float2 pixel_position)
     float reject_mul = exit_distance <= enter_distance ? 0 : 1;
  
     float distance_inside = (exit_distance - enter_distance) * reject_mul;
+    float transmittance = fog_transmittance(distance_inside);
+    return  float4(transmittance, transmittance, transmittance, 1);
     // 50 world units reaches full green; the offset keeps short hits visible.
-    float brightness = 0.15 * reject_mul + 0.85 * saturate(distance_inside / 50.0);
-    return float4(0, 0, brightness, 1);
+    /*float brightness = 0.15 * reject_mul + 0.85 * saturate(distance_inside / 50.0);
+    return float4(0, 0, brightness, 1);*/
 }
 
 cbuffer OutputSettings : register(b2)
 {
     uint hdr_debug_enabled; // K toggles 0/1; used by the learner's scene_output_pixel diagnostic.
-    float exposure_stops; // 1/2 adjust down/up; 3 resets to zero.
+    float exposure_stops; // 1/2 adjusddddddddt down/up; 3 resets to zero.
     uint tone_map_enabled; // T toggles 0/1;  enables tonemapping
     uint display_encoding_enabled; // V toggles 0/1; starts enabled.
 };

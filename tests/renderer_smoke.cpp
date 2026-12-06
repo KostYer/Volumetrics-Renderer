@@ -102,12 +102,12 @@ int main()
                     }
                     const double world_length = std::max(0.0, exit - entry) *
                         std::sqrt(1.0 + horizontal * horizontal + vertical * vertical);
-                    const long expected = world_length > 0.0
-                        ? std::lround((0.15 + 0.85 * std::min(world_length / 50.0, 1.0)) * 255) : 0;
-                    if (pixels[index * 4] != 0 || pixels[index * 4 + 1] != 0 ||
+                    const long expected = std::lround(std::exp(-0.08 * world_length) * 255);
+                    if (std::abs(static_cast<long>(pixels[index * 4]) - expected) > 1 ||
+                        std::abs(static_cast<long>(pixels[index * 4 + 1]) - expected) > 1 ||
                         pixels[index * 4 + 3] != 255 ||
                         std::abs(static_cast<long>(pixels[index * 4 + 2]) - expected) > 1)
-                        throw std::runtime_error("Fog depth clipping mismatch at " + std::to_string(x) +
+                        throw std::runtime_error("Fog transmittance mismatch at " + std::to_string(x) +
                             "," + std::to_string(y) + " camera Z=" + std::to_string(camera_z) +
                             " expected=" + std::to_string(expected) +
                             " actual=" + std::to_string(pixels[index * 4 + 2]));
@@ -120,7 +120,8 @@ int main()
             check_fog_image(outside, 25.0);
             for (std::size_t pixel = 0; pixel < outside.size(); pixel += 4)
             {
-                if (outside[pixel] != 0 || outside[pixel + 1] != 0 || outside[pixel + 3] != 255)
+                if (outside[pixel] != outside[pixel + 1] ||
+                    outside[pixel] != outside[pixel + 2] || outside[pixel + 3] != 255)
                     throw std::runtime_error("Fog preview did not bypass scene/display color processing.");
             }
             if (renderer.read_scene_color() != initial_color ||
@@ -136,9 +137,9 @@ int main()
             check_fog_image(distant, 85.0);
             bool has_miss = false;
             for (std::size_t pixel = 0; pixel < distant.size(); pixel += 4)
-                has_miss |= distant[pixel + 2] == 0;
+                has_miss |= distant[pixel + 2] == 255;
             if (!has_miss)
-                throw std::runtime_error("Distant fog box has no black misses around its silhouette.");
+                throw std::runtime_error("Distant fog box has no white misses around its silhouette.");
             vr::InputState reset;
             reset.reset_camera = true;
             renderer.render(reset);
@@ -155,7 +156,7 @@ int main()
             const auto past_box = renderer.read_presented_color();
             check_fog_image(past_box, -35.0);
             for (std::size_t pixel = 0; pixel < past_box.size(); pixel += 4)
-                if (past_box[pixel] || past_box[pixel + 1] || past_box[pixel + 2])
+                if (past_box[pixel] != 255 || past_box[pixel + 1] != 255 || past_box[pixel + 2] != 255)
                     throw std::runtime_error("Fog box behind the camera still produces an interval.");
             renderer.render(reset);
             if (renderer.read_presented_color() != outside)
