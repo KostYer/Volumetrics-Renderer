@@ -28,6 +28,29 @@ int main()
         const auto initial_color = renderer.read_scene_color();
         const auto initial_camera_depth = renderer.read_camera_depth();
         const auto initial_encoded_display = renderer.read_presented_color();
+        std::vector<double> startup_transmittance(initial_camera_depth.size(), 1.0);
+        const auto unorm_byte = [](float value)
+        {
+            return std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f);
+        };
+        const auto encode_srgb = [](float value)
+        {
+            const double x = std::clamp(static_cast<double>(value), 0.0, 1.0);
+            return static_cast<float>(x <= 0.0031308 ? 12.92 * x
+                : 1.055 * std::pow(x, 1.0 / 2.4) - 0.055);
+        };
+        const auto compose_reference = [](const std::vector<float>& source,
+                                          const std::vector<double>& transmission)
+        {
+            auto composed = source;
+            constexpr double fog_rgb[] = {0.45, 0.55, 0.65};
+            for (std::size_t pixel = 0; pixel < transmission.size(); ++pixel)
+                for (std::size_t channel = 0; channel < 3; ++channel)
+                    composed[pixel * 4 + channel] = static_cast<float>(
+                        source[pixel * 4 + channel] * transmission[pixel] +
+                        fog_rgb[channel] * (1.0 - transmission[pixel]));
+            return composed;
+        };
         // Integration checks for the shipped scene1 box and startup camera.
         // Distances below come directly from its authored world-space faces.
         std::wstring executable(32768, L'\0');
@@ -59,6 +82,7 @@ int main()
             const auto check_fog_image = [&](const std::vector<std::uint8_t>& pixels, double camera_z)
             {
                 const auto depths = renderer.read_camera_depth();
+                std::vector<double> transmission(depths.size());
                 const double half_height = std::tan(50.0 * 3.141592653589793 / 360.0);
                 const double half_width = half_height * width / height;
                 const float near_plane = 0.1f, far_plane = 100.0f;
@@ -102,7 +126,8 @@ int main()
                     }
                     const double world_length = std::max(0.0, exit - entry) *
                         std::sqrt(1.0 + horizontal * horizontal + vertical * vertical);
-                    const long expected = std::lround(std::exp(-0.08 * world_length) * 255);
+                    transmission[index] = std::exp(-0.025 * world_length);
+                    const long expected = std::lround(transmission[index] * 255);
                     if (std::abs(static_cast<long>(pixels[index * 4]) - expected) > 1 ||
                         std::abs(static_cast<long>(pixels[index * 4 + 1]) - expected) > 1 ||
                         pixels[index * 4 + 3] != 255 ||
@@ -112,12 +137,35 @@ int main()
                             " expected=" + std::to_string(expected) +
                             " actual=" + std::to_string(pixels[index * 4 + 2]));
                 }
+                // Check actual composition at every camera pose against the same
+                // independent world-space reference, without using quantized I output.
+                const auto source = renderer.read_scene_color();
+                const auto composed = compose_reference(source, transmission);
+                vr::InputState toggle;
+                toggle.fog_interval_preview_key = true;
+                renderer.render({});
+                renderer.render(toggle);
+                const auto output = renderer.read_presented_color();
+                for (std::size_t channel = 0; channel < output.size(); ++channel)
+                {
+                    const float linear = composed[channel];
+                    const float expected = channel % 4 == 3 ? linear
+                        : encode_srgb(linear / (1.0f + linear));
+                    if (std::abs(int(output[channel]) - unorm_byte(expected)) > 1)
+                        throw std::runtime_error("Fog composition mismatch at camera Z=" +
+                            std::to_string(camera_z) + " channel=" + std::to_string(channel));
+                }
+                if (renderer.read_scene_color() != source || renderer.read_camera_depth() != depths)
+                    throw std::runtime_error("Fog composition modified source HDR/depth targets.");
+                renderer.render({});
+                renderer.render(toggle);
+                return transmission;
             };
             vr::InputState fog_toggle;
             fog_toggle.fog_interval_preview_key = true;
             renderer.render(fog_toggle);
             const auto outside = renderer.read_presented_color();
-            check_fog_image(outside, 25.0);
+            startup_transmittance = check_fog_image(outside, 25.0);
             for (std::size_t pixel = 0; pixel < outside.size(); pixel += 4)
             {
                 if (outside[pixel] != outside[pixel + 1] ||
@@ -247,21 +295,12 @@ int main()
         if (renderer.read_scene_color() != initial_color ||
             renderer.read_presented_color() != initial_encoded_display)
             throw std::runtime_error("Ambient reset did not reproduce default scene/display pixels.");
-        const auto unorm_byte = [](float value)
-        {
-            return std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f);
-        };
-        const auto encode_srgb = [](float value)
-        {
-            const double x = std::clamp(static_cast<double>(value), 0.0, 1.0);
-            return static_cast<float>(x <= 0.0031308 ? 12.92 * x
-                : 1.055 * std::pow(x, 1.0 / 2.4) - 0.055);
-        };
+        const auto initial_composed = compose_reference(initial_color, startup_transmittance);
         if (initial_encoded_display.size() != initial_color.size())
             throw std::runtime_error("Encoded output dimensions disagree.");
         for (std::size_t channel = 0; channel < initial_color.size(); ++channel)
         {
-            const float source = initial_color[channel];
+            const float source = initial_composed[channel];
             const float expected = channel % 4 == 3 ? source : encode_srgb(source / (1.0f + source));
             if (std::abs(int(initial_encoded_display[channel]) - unorm_byte(expected)) > 1)
                 throw std::runtime_error("Default display encoding differs from linear HDR processing then sRGB.");
@@ -282,7 +321,7 @@ int main()
             throw std::runtime_error("Tone-mapped output dimensions disagree.");
         for (std::size_t channel = 0; channel < initial_color.size(); ++channel)
         {
-            const float source = initial_color[channel];
+            const float source = initial_composed[channel];
             const float expected = channel % 4 == 3 ? source : source / (1.0f + source);
             if (std::abs(int(initial_mapped_display[channel]) - unorm_byte(expected)) > 1)
                 throw std::runtime_error("Default tone mapping does not match HDR scene color.");
@@ -308,7 +347,7 @@ int main()
                     std::abs(int(output[channel]) - unorm_byte(source[channel])) > 1)
                     throw std::runtime_error("Fullscreen output differs from clamped HDR scene color.");
         };
-        verify_copy(initial_color, initial_display);
+        verify_copy(initial_composed, initial_display);
         std::size_t camera_covered = 0;
         for (float depth : initial_camera_depth)
         {
@@ -336,8 +375,8 @@ int main()
             throw std::runtime_error("Desaturation modified the source scene color/depth.");
         for (std::size_t pixel = 0; pixel < grayscale.size(); pixel += 4)
         {
-            const auto expected = unorm_byte(initial_color[pixel] * 0.2126f +
-                initial_color[pixel + 1] * 0.7152f + initial_color[pixel + 2] * 0.0722f);
+            const auto expected = unorm_byte(initial_composed[pixel] * 0.2126f +
+                initial_composed[pixel + 1] * 0.7152f + initial_composed[pixel + 2] * 0.0722f);
             if (grayscale[pixel] != grayscale[pixel + 1] || grayscale[pixel] != grayscale[pixel + 2] ||
                 std::abs(int(grayscale[pixel]) - expected) > 1)
                 throw std::runtime_error("Desaturation output does not match scene color.");
@@ -374,8 +413,9 @@ int main()
         brighter.light_brighter = true;
         for (int frame = 0; frame < 31; ++frame) renderer.render(brighter);
         const auto bright_color = renderer.read_scene_color();
+        const auto bright_composed = compose_reference(bright_color, startup_transmittance);
         const auto bright_display = renderer.read_presented_color();
-        verify_copy(bright_color, bright_display);
+        verify_copy(bright_composed, bright_display);
         std::size_t over_range = 0, brightest_channel = 0;
         float brightest = 0;
         for (std::size_t channel = 0; channel < bright_color.size(); ++channel)
@@ -407,13 +447,13 @@ int main()
                 throw std::runtime_error("Exposure output dimensions disagree.");
             for (std::size_t pixel = 0; pixel < output.size(); pixel += 4)
             {
-                const bool marked = overlay && std::max({bright_color[pixel],
-                    bright_color[pixel + 1], bright_color[pixel + 2]}) > 1.0f;
-                const float luminance = bright_color[pixel] * 0.2126f +
-                    bright_color[pixel + 1] * 0.7152f + bright_color[pixel + 2] * 0.0722f;
+                const bool marked = overlay && std::max({bright_composed[pixel],
+                    bright_composed[pixel + 1], bright_composed[pixel + 2]}) > 1.0f;
+                const float luminance = bright_composed[pixel] * 0.2126f +
+                    bright_composed[pixel + 1] * 0.7152f + bright_composed[pixel + 2] * 0.0722f;
                 for (unsigned channel = 0; channel < 4; ++channel)
                 {
-                    float expected = bright_color[pixel + channel];
+                    float expected = bright_composed[pixel + channel];
                     if (channel < 3)
                     {
                         expected = marked ? (channel == 1 ? 0.0f : 1.0f)
@@ -540,7 +580,7 @@ int main()
         hdr_toggle.hdr_debug_key = true;
         renderer.render(hdr_toggle);
         const auto bright_overlay = renderer.read_presented_color();
-        const auto bright_marked = verify_hdr_overlay(bright_color, bright_overlay);
+        const auto bright_marked = verify_hdr_overlay(bright_composed, bright_overlay);
         if (renderer.read_scene_color() != bright_color || renderer.read_camera_depth() != initial_camera_depth)
             throw std::runtime_error("HDR diagnostic altered scene color/depth.");
         export_color("hdr-highlight.ppm", bright_overlay);
@@ -551,7 +591,8 @@ int main()
         dimmer.delta_seconds = 0.1f;
         dimmer.light_dimmer = true;
         for (int frame = 0; frame < 41; ++frame) renderer.render(dimmer);
-        const auto dim_marked = verify_hdr_overlay(renderer.read_scene_color(), renderer.read_presented_color());
+        const auto dim_marked = verify_hdr_overlay(
+            compose_reference(renderer.read_scene_color(), startup_transmittance), renderer.read_presented_color());
         if (dim_marked >= bright_marked)
             throw std::runtime_error("Reducing directional intensity did not reduce HDR highlight coverage.");
         for (int frame = 0; frame < 41; ++frame) renderer.render(brighter);
@@ -564,8 +605,8 @@ int main()
         const auto bright_gray = renderer.read_presented_color();
         for (std::size_t pixel = 0; pixel < bright_gray.size(); pixel += 4)
         {
-            const auto expected = unorm_byte(bright_color[pixel] * 0.2126f +
-                bright_color[pixel + 1] * 0.7152f + bright_color[pixel + 2] * 0.0722f);
+            const auto expected = unorm_byte(bright_composed[pixel] * 0.2126f +
+                bright_composed[pixel + 1] * 0.7152f + bright_composed[pixel + 2] * 0.0722f);
             if (std::abs(int(bright_gray[pixel]) - expected) > 1 ||
                 bright_gray[pixel] != bright_gray[pixel + 1] || bright_gray[pixel] != bright_gray[pixel + 2])
                 throw std::runtime_error("Desaturation clamped HDR inputs before computing grayscale.");
@@ -681,7 +722,37 @@ int main()
         renderer.render({});
         renderer.render(toggle); // Disable after sampling the replacement scene texture.
         for (int frame = 0; frame < 4; ++frame) renderer.render({});
-        verify_copy(renderer.read_scene_color(), renderer.read_presented_color());
+        const auto resized_source = renderer.read_scene_color();
+        const auto resized_output = renderer.read_presented_color();
+        vr::InputState resized_fog_preview;
+        resized_fog_preview.fog_interval_preview_key = true;
+        renderer.render(resized_fog_preview);
+        const auto resized_transmission = renderer.read_presented_color();
+        // At this arbitrary moved/rotated pose, check consistency with the fog
+        // diagnostic, accounting for its half-byte quantization interval.
+        constexpr float resized_fog_rgb[] = {0.45f, 0.55f, 0.65f};
+        for (std::size_t channel = 0; channel < resized_output.size(); ++channel)
+        {
+            const auto component = channel % 4;
+            float lower = resized_source[channel], upper = lower;
+            if (component < 3)
+            {
+                const float transmission = resized_transmission[channel - component] / 255.0f;
+                const float t_low = std::max(0.0f, transmission - 0.5f / 255.0f);
+                const float t_high = std::min(1.0f, transmission + 0.5f / 255.0f);
+                const float difference = resized_source[channel] - resized_fog_rgb[component];
+                lower = resized_fog_rgb[component] + difference * t_low;
+                upper = resized_fog_rgb[component] + difference * t_high;
+                if (lower > upper) std::swap(lower, upper);
+            }
+            if (resized_output[channel] < unorm_byte(lower) - 1 ||
+                resized_output[channel] > unorm_byte(upper) + 1)
+                throw std::runtime_error("Resized output disagrees with fogged HDR color.");
+        }
+        renderer.render({});
+        renderer.render(resized_fog_preview);
+        if (renderer.read_presented_color() != resized_output || renderer.read_scene_color() != resized_source)
+            throw std::runtime_error("Resized fog diagnostic failed to preserve/restore scene output.");
         std::cout << "Initialization, runtime shaders, draws, minimize/restore and resize passed.\n";
         std::cout << "Debug-layer validation: " << (renderer.validate_debug_layer() ? "passed" : "unavailable") << '\n';
     }
