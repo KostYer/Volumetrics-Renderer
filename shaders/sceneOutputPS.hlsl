@@ -53,7 +53,6 @@ float3 camera_ray_direction(float2 uv)
 }
 
 
-
 // One slab is the space between two parallel planes along a single local axis.
 // Output distances retain the world-ray parameter; local direction is NOT normalized.
 bool slab_interval(float origin, float direction, float lower, float upper,
@@ -115,7 +114,7 @@ float fog_transmittance(float distance_inside)
  
     if (distance_inside < 0) return transmittance;
     
-    float extinction_per_world_unit = 0.08;
+    float extinction_per_world_unit = 0.025;
   
     transmittance = exp(-extinction_per_world_unit * distance_inside);
     return transmittance;
@@ -149,7 +148,7 @@ float4 fog_interval_preview(float2 uv, float2 pixel_position)
  
     float distance_inside = (exit_distance - enter_distance) * reject_mul;
     float transmittance = fog_transmittance(distance_inside);
-    return  float4(transmittance, transmittance, transmittance, 1);
+    return float4(transmittance, transmittance, transmittance, 1);
     // 50 world units reaches full green; the offset keeps short hits visible.
     /*float brightness = 0.15 * reject_mul + 0.85 * saturate(distance_inside / 50.0);
     return float4(0, 0, brightness, 1);*/
@@ -208,9 +207,20 @@ float4 apply_exposure(float4 color)
     return float4(resultColor, color.a);
 }
 
+float4 apply_fog(float4 color, float2 uv, float2 pixel_position)
+{
+    float3 fog_color = float3(0.45, 0.55, 0.65); // Linear RGB.
+    float transmittance = fog_interval_preview(uv, pixel_position).r;
+    
+    float3 result = color.rgb * transmittance + fog_color.rgb * (1 - transmittance);
+    return float4(result,color.a);
+}
+
+
 float4 desaturate_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET
 {
     float4 color = scene_texture.Sample(scene_sampler, uv);
+    color = apply_fog(color, uv, position.xy);
     color = apply_exposure(color);
 
     float gray = dot(color.rgb, float3(0.2126f, 0.7152f, 0.0722f));
@@ -220,6 +230,7 @@ float4 desaturate_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : 
     grayscale_toned = apply_display_encoding(grayscale_toned);
     return grayscale_toned;
 }
+
 
 float4 scene_output_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET
 {
@@ -234,9 +245,10 @@ float4 scene_output_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) 
         return float4(preview_color, 1.0);
     }
     
-    
-    
     float4 sceneColor = scene_texture.Sample(scene_sampler, uv);
+    
+    sceneColor = apply_fog(sceneColor, uv, position.xy);
+    
     float4 scene_exposed = apply_exposure(sceneColor);
     float4 scene_color_tone_mapped = apply_tone_mapping(scene_exposed);
     scene_color_tone_mapped = apply_display_encoding(scene_color_tone_mapped);
