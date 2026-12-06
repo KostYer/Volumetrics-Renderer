@@ -307,7 +307,7 @@ void Renderer::render(const InputState& input)
     command_list_->SetGraphicsRoot32BitConstant(
         6, scene_.display_encoding_enabled() ? 1u : 0u, 3); // b2 fourth value
     const CameraRayConstants camera_rays = make_camera_ray_constants();
-    command_list_->SetGraphicsRoot32BitConstants(11, 16, &camera_rays, 0); // b3
+    command_list_->SetGraphicsRoot32BitConstants(11, 20, &camera_rays, 0); // b3
     fog_box_constants_.preview_enabled = fog_interval_preview_enabled_ ? 1.0f : 0.0f;
     command_list_->SetGraphicsRoot32BitConstants(12, 20, &fog_box_constants_, 0); // b4
     command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);

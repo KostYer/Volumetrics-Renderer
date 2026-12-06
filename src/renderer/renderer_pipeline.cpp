@@ -181,7 +181,7 @@ void Renderer::create_lit_mesh_pipeline()
     root_parameters[10].DescriptorTable.pDescriptorRanges = &normal_sampler_range;
     root_parameters[11].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     root_parameters[11].Constants.ShaderRegister = 3;
-    root_parameters[11].Constants.Num32BitValues = 16;
+    root_parameters[11].Constants.Num32BitValues = 20;
     root_parameters[11].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     root_parameters[12] = root_parameters[11];
     root_parameters[12].Constants.ShaderRegister = 4;

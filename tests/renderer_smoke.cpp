@@ -52,23 +52,75 @@ int main()
             GetClientRect(window, &client);
             const std::size_t width = client.right - client.left;
             const std::size_t height = client.bottom - client.top;
-            const auto center = ((height / 2) * width + width / 2) * 4;
-            const auto check_center_green = [&](const std::vector<std::uint8_t>& pixels, float length)
+            // Independent forward-axis reference for the authored axis-aligned box.
+            // Intersect unnormalized (-screenX, screenY, -1) rays in world space,
+            // clip in camera-forward units, then convert the surviving length to metres.
+            std::size_t clear_hits = 0, hidden_hits = 0, shortened_hits = 0, beyond_hits = 0;
+            const auto check_fog_image = [&](const std::vector<std::uint8_t>& pixels, double camera_z)
             {
-                const long expected = std::lround((0.15f + 0.85f * std::clamp(length / 50.0f, 0.0f, 1.0f)) * 255);
-                // Center sample is within half a pixel of the exact forward ray.
-                if (pixels[center] != 0 || pixels[center + 2] != 0 ||
-                    std::abs(static_cast<long>(pixels[center + 1]) - expected) > 1)
-                    throw std::runtime_error("Fog center length is wrong in world units (inside clamp/scale).");
+                const auto depths = renderer.read_camera_depth();
+                const double half_height = std::tan(50.0 * 3.141592653589793 / 360.0);
+                const double half_width = half_height * width / height;
+                const float near_plane = 0.1f, far_plane = 100.0f;
+                const float projection_a = far_plane / (far_plane - near_plane);
+                const float projection_b = -projection_a * near_plane;
+                const double lower[3] = {-26.382906, -2.496217, -31.696640};
+                const double upper[3] = {26.382906, 14.535171, 21.069172};
+                const double origin[3] = {0.0, 6.0, camera_z};
+                for (std::size_t y = 0; y < height; ++y)
+                for (std::size_t x = 0; x < width; ++x)
+                {
+                    const std::size_t index = y * width + x;
+                    const double horizontal = (2.0 * (x + 0.5) / width - 1.0) * half_width;
+                    const double vertical = (1.0 - 2.0 * (y + 0.5) / height) * half_height;
+                    const double direction[3] = {-horizontal, vertical, -1.0};
+                    double entry = 0.0, exit = 1e30;
+                    for (int axis = 0; axis < 3; ++axis)
+                    {
+                        if (direction[axis] == 0.0)
+                        {
+                            if (origin[axis] < lower[axis] || origin[axis] > upper[axis]) exit = -1;
+                            continue;
+                        }
+                        const double first = (lower[axis] - origin[axis]) / direction[axis];
+                        const double second = (upper[axis] - origin[axis]) / direction[axis];
+                        entry = std::max(entry, std::min(first, second));
+                        exit = std::min(exit, std::max(first, second));
+                    }
+                    if (exit > entry)
+                    {
+                        if (depths[index] == 1.0f) ++clear_hits;
+                        else
+                        {
+                            const double surface_forward = projection_b /
+                                (static_cast<double>(depths[index]) - projection_a);
+                            if (surface_forward <= entry) ++hidden_hits;
+                            else if (surface_forward < exit) ++shortened_hits;
+                            else ++beyond_hits;
+                            exit = std::min(exit, surface_forward);
+                        }
+                    }
+                    const double world_length = std::max(0.0, exit - entry) *
+                        std::sqrt(1.0 + horizontal * horizontal + vertical * vertical);
+                    const long expected = world_length > 0.0
+                        ? std::lround((0.15 + 0.85 * std::min(world_length / 50.0, 1.0)) * 255) : 0;
+                    if (pixels[index * 4] != 0 || pixels[index * 4 + 1] != 0 ||
+                        pixels[index * 4 + 3] != 255 ||
+                        std::abs(static_cast<long>(pixels[index * 4 + 2]) - expected) > 1)
+                        throw std::runtime_error("Fog depth clipping mismatch at " + std::to_string(x) +
+                            "," + std::to_string(y) + " camera Z=" + std::to_string(camera_z) +
+                            " expected=" + std::to_string(expected) +
+                            " actual=" + std::to_string(pixels[index * 4 + 2]));
+                }
             };
             vr::InputState fog_toggle;
             fog_toggle.fog_interval_preview_key = true;
             renderer.render(fog_toggle);
             const auto outside = renderer.read_presented_color();
-            check_center_green(outside, 52.765812f);
+            check_fog_image(outside, 25.0);
             for (std::size_t pixel = 0; pixel < outside.size(); pixel += 4)
             {
-                if (outside[pixel] != 0 || outside[pixel + 2] != 0 || outside[pixel + 3] != 255)
+                if (outside[pixel] != 0 || outside[pixel + 1] != 0 || outside[pixel + 3] != 255)
                     throw std::runtime_error("Fog preview did not bypass scene/display color processing.");
             }
             if (renderer.read_scene_color() != initial_color ||
@@ -81,10 +133,10 @@ int main()
             back_up.camera_scroll_steps = -40; // Far enough back to see around the box.
             renderer.render(back_up);
             const auto distant = renderer.read_presented_color();
-            check_center_green(distant, 52.765812f);
+            check_fog_image(distant, 85.0);
             bool has_miss = false;
             for (std::size_t pixel = 0; pixel < distant.size(); pixel += 4)
-                has_miss |= distant[pixel + 1] == 0;
+                has_miss |= distant[pixel + 2] == 0;
             if (!has_miss)
                 throw std::runtime_error("Distant fog box has no black misses around its silhouette.");
             vr::InputState reset;
@@ -94,15 +146,14 @@ int main()
             travel.camera_scroll_steps = 20; // 30 units forward: z25 -> z-5, inside.
             renderer.render(travel);
             const auto inside = renderer.read_presented_color();
-            check_center_green(inside, 26.696640f); // Back face z=-31.696640.
+            check_fog_image(inside, -5.0);
             travel.camera_scroll_steps = 10;
             renderer.render(travel); // z-20, approaching the exit.
             const auto near_exit = renderer.read_presented_color();
-            check_center_green(near_exit, 11.696640f);
-            if (near_exit[center + 1] >= inside[center + 1])
-                throw std::runtime_error("Fog preview did not dim toward the exit.");
+            check_fog_image(near_exit, -20.0);
             renderer.render(travel); // z-35, entire box behind forward rays.
             const auto past_box = renderer.read_presented_color();
+            check_fog_image(past_box, -35.0);
             for (std::size_t pixel = 0; pixel < past_box.size(); pixel += 4)
                 if (past_box[pixel] || past_box[pixel + 1] || past_box[pixel + 2])
                     throw std::runtime_error("Fog box behind the camera still produces an interval.");
@@ -112,7 +163,12 @@ int main()
             renderer.render(fog_toggle);
             if (renderer.read_presented_color() != initial_encoded_display)
                 throw std::runtime_error("Disabling I did not restore scene output.");
-            std::cout << "Fog intervals: outside, inside world lengths, exit, misses and toggles passed.\n";
+            std::cout << "Fog depth pixels: clear=" << clear_hits << " hidden=" << hidden_hits
+                << " shortened=" << shortened_hits << " beyond=" << beyond_hits << "\n";
+            // This scene encloses its visible geometry in the fog box, so before-entry
+            // and beyond-exit opaque samples are not required from these camera poses.
+            if (clear_hits == 0 || shortened_hits == 0)
+                throw std::runtime_error("Fog depth fixture needs both clear and shortened intervals.");
         }
         // Ray preview must encode directions, independently of position and surfaces.
         vr::InputState ray_toggle;

@@ -1,6 +1,9 @@
 Texture2D scene_texture : register(t0);
 SamplerState scene_sampler : register(s0);
 
+// Camera depth uses the same pixel grid as scene color, with no filtering.
+Texture2D<float> camera_depth : register(t2);
+
 cbuffer CameraRaySettings : register(b3)
 {
     float3 camera_world_position;
@@ -11,6 +14,9 @@ cbuffer CameraRaySettings : register(b3)
     float ray_half_height; // Half height of that same plane.
     float3 camera_world_forward;
     float camera_ray_padding;
+    float depth_projection_a;
+    float depth_projection_b;
+    float2 depth_projection_padding;
 };
 
 cbuffer FogBoxSettings : register(b4)
@@ -103,7 +109,14 @@ bool intersect_fog_box(float3 local_origin, float3 local_direction,
     return exit_distance > enter_distance;  
 }
 
-float4 fog_interval_preview(float2 uv)
+float reject_geometry()
+{
+    
+    
+    return 0.f;
+}
+
+float4 fog_interval_preview(float2 uv, float2 pixel_position)
 {
     if (fog_box_present < 0.5) return float4(0, 0, 0, 1);
     
@@ -113,9 +126,25 @@ float4 fog_interval_preview(float2 uv)
     float enter_distance, exit_distance;
     if (!intersect_fog_box(local_origin, local_direction, enter_distance, exit_distance))
         return float4(0, 0, 0, 1);
-    float distance_inside = exit_distance - enter_distance;
+    
+    float depth = camera_depth.Load(int3(int2(pixel_position), 0));
+    
+    if (depth < 1)
+    {
+        float forward_distance = depth_projection_b / (depth - depth_projection_a);
+        float forward_per_ray_unit = dot(world_direction, camera_world_forward);
+        float surface_ray_distance = forward_distance/forward_per_ray_unit;
+        
+        exit_distance = min(exit_distance, surface_ray_distance);
+        
+        enter_distance = min(enter_distance, exit_distance); //edge case
+    }
+  
+    float reject_mul = exit_distance <= enter_distance ? 0 : 1;
+ 
+    float distance_inside = (exit_distance - enter_distance) * reject_mul;
     // 50 world units reaches full green; the offset keeps short hits visible.
-    float brightness = 0.15 + 0.85 * saturate(distance_inside / 50.0);
+    float brightness = 0.15 * reject_mul + 0.85 * saturate(distance_inside / 50.0);
     return float4(0, 0, brightness, 1);
 }
 
@@ -185,12 +214,9 @@ float4 desaturate_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : 
     return grayscale_toned;
 }
 
-// Camera depth uses the same pixel grid as scene color, with no filtering.
-Texture2D<float> camera_depth : register(t2);
-
 float4 scene_output_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET
 {
-    if (fog_interval_preview_enabled > 0.5) return fog_interval_preview(uv);
+    if (fog_interval_preview_enabled > 0.5) return fog_interval_preview(uv, position.xy);
     if (ray_preview_enabled > 0.5)
     {
         float3 direction = camera_ray_direction(uv);

@@ -22,6 +22,9 @@ CameraRayConstants Renderer::make_camera_ray_constants() const
     constants.ray_half_width = 1.0f / projection.m[0][0];
     constants.ray_half_height = 1.0f / projection.m[1][1];
     constants.ray_preview_enabled = ray_preview_enabled_ ? 1.0f : 0.0f;
+    // Use the same perspective depth mapping as the opaque scene pass.
+    constants.depth_projection_a = projection.m[2][2];
+    constants.depth_projection_b = projection.m[2][3];
     return constants;
 }
 
