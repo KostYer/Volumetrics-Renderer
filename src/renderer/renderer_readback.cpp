@@ -26,6 +26,11 @@ std::vector<float> Renderer::read_camera_depth()
     return depth_values(read_texture(depth_stencil_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE));
 }
 
+std::vector<float> Renderer::read_density_volume()
+{
+    return depth_values(read_texture(density_texture_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE));
+}
+
 std::vector<float> Renderer::read_scene_color()
 {
     const auto bytes = read_texture(scene_color_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -92,15 +97,19 @@ std::vector<std::uint8_t> Renderer::read_texture(ID3D12Resource* texture, D3D12_
     {
     case DXGI_FORMAT_R16G16B16A16_FLOAT: bytes_per_pixel = 8; break;
     case DXGI_FORMAT_R32_TYPELESS:
+    case DXGI_FORMAT_R32_FLOAT:
     case DXGI_FORMAT_R8G8B8A8_UNORM: bytes_per_pixel = 4; break;
     default: throw std::runtime_error("Unsupported diagnostic texture format.");
     }
     const auto row_bytes = std::size_t(desc.Width) * bytes_per_pixel;
-    std::vector<std::uint8_t> pixels(row_bytes * desc.Height);
-    for (UINT row = 0; row < desc.Height; ++row)
-        std::memcpy(pixels.data() + std::size_t(row) * row_bytes,
-            static_cast<const std::uint8_t*>(bytes) + footprint.Offset + std::size_t(row) * footprint.Footprint.RowPitch,
-            row_bytes);
+    const UINT depth = footprint.Footprint.Depth;
+    const std::size_t slice_pitch = std::size_t(footprint.Footprint.RowPitch) * footprint.Footprint.Height;
+    std::vector<std::uint8_t> pixels(row_bytes * desc.Height * depth);
+    for (UINT z = 0; z < depth; ++z)
+        for (UINT row = 0; row < desc.Height; ++row)
+            std::memcpy(pixels.data() + (std::size_t(z) * desc.Height + row) * row_bytes,
+                static_cast<const std::uint8_t*>(bytes) + footprint.Offset + z * slice_pitch +
+                    std::size_t(row) * footprint.Footprint.RowPitch, row_bytes);
     const D3D12_RANGE no_writes{0, 0};
     readback->Unmap(0, &no_writes);
     return pixels;

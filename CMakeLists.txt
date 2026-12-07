@@ -44,6 +44,7 @@ endfunction()
 add_subdirectory(third_party/mikktspace)
 
 add_library(scene_core STATIC
+    src/assets/density_volume.cpp
     src/assets/asset_cache.cpp
     src/assets/gltf_import.cpp
     src/assets/mesh_tangents.cpp
@@ -89,7 +90,7 @@ add_library(renderer_dx12 STATIC
     src/renderer/renderer_constants.cpp
     src/renderer/renderer_pipeline.cpp
     src/renderer/renderer_resources.cpp)
-target_sources(renderer_dx12 PRIVATE src/renderer/renderer_shadow.cpp src/renderer/renderer_textures.cpp src/renderer/renderer_readback.cpp)
+target_sources(renderer_dx12 PRIVATE src/renderer/renderer_shadow.cpp src/renderer/renderer_textures.cpp src/renderer/renderer_readback.cpp src/renderer/renderer_density.cpp)
 target_include_directories(renderer_dx12 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(renderer_dx12 PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(renderer_dx12 PUBLIC scene_core d3d12 d3dcompiler dxgi windowscodecs ole32)
@@ -116,6 +117,10 @@ add_custom_target(directx_sandbox DEPENDS volumetrics_renderer)
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(density_volume_tests tests/density_volume_tests.cpp)
+    target_link_libraries(density_volume_tests PRIVATE scene_core)
+    vr_configure_target(density_volume_tests)
+    add_test(NAME density_volume COMMAND density_volume_tests)
     add_executable(startup_settings_tests tests/startup_settings_tests.cpp)
     target_link_libraries(startup_settings_tests PRIVATE scene_core)
     vr_configure_target(startup_settings_tests)

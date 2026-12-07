@@ -73,6 +73,9 @@ InputState poll_input(HWND window, WindowState& state)
     input.hdr_debug_key = is_key_down('K');
     input.ray_preview_key = is_key_down('U');
     input.fog_interval_preview_key = is_key_down('I');
+    input.density_slice_key = is_key_down('N');
+    input.density_slice_previous = is_key_down(VK_OEM_4); // [
+    input.density_slice_next = is_key_down(VK_OEM_6); // ]
     input.exposure_down = is_key_down('1');
     input.exposure_up = is_key_down('2');
     input.reset_exposure = is_key_down('3');

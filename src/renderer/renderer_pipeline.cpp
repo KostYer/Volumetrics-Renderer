@@ -148,7 +148,9 @@ void Renderer::create_lit_mesh_pipeline()
     normal_range.BaseShaderRegister = 4;
     D3D12_DESCRIPTOR_RANGE normal_sampler_range = sampler_range;
     normal_sampler_range.BaseShaderRegister = 4;
-    D3D12_ROOT_PARAMETER root_parameters[13]{};
+    D3D12_DESCRIPTOR_RANGE density_range = srv_range;
+    density_range.BaseShaderRegister = 5;
+    D3D12_ROOT_PARAMETER root_parameters[15]{};
     root_parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     root_parameters[0].Descriptor.ShaderRegister = 0;
     root_parameters[0].Descriptor.RegisterSpace = 0;
@@ -186,6 +188,11 @@ void Renderer::create_lit_mesh_pipeline()
     root_parameters[12] = root_parameters[11];
     root_parameters[12].Constants.ShaderRegister = 4;
     root_parameters[12].Constants.Num32BitValues = 20;
+    root_parameters[13] = root_parameters[2];
+    root_parameters[13].DescriptorTable.pDescriptorRanges = &density_range;
+    root_parameters[14] = root_parameters[6];
+    root_parameters[14].Constants.ShaderRegister = 5;
+    // Total root cost is 61 DWORDs, within the D3D12 limit of 64.
 
     D3D12_STATIC_SAMPLER_DESC sampler_desc{};
     sampler_desc.Filter = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
@@ -205,11 +212,15 @@ void Renderer::create_lit_mesh_pipeline()
     D3D12_ROOT_SIGNATURE_DESC root_signature_desc{};
     root_signature_desc.NumParameters = static_cast<UINT>(sizeof(root_parameters) / sizeof(root_parameters[0]));
     root_signature_desc.pParameters = root_parameters;
-    D3D12_STATIC_SAMPLER_DESC static_samplers[]{sampler_desc, sampler_desc};
+    D3D12_STATIC_SAMPLER_DESC static_samplers[]{sampler_desc, sampler_desc, sampler_desc};
     static_samplers[1].ShaderRegister = 0;
     static_samplers[1].Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
     static_samplers[1].ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
-    root_signature_desc.NumStaticSamplers = 2;
+    static_samplers[2].ShaderRegister = 5;
+    static_samplers[2].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+    static_samplers[2].ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+    static_samplers[2].MaxLOD = 0.0f;
+    root_signature_desc.NumStaticSamplers = 3;
     root_signature_desc.pStaticSamplers = static_samplers;
     root_signature_desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
@@ -311,6 +322,10 @@ void Renderer::create_lit_mesh_pipeline()
     fullscreen_desc.PS = {camera_depth_shader->GetBufferPointer(), camera_depth_shader->GetBufferSize()};
     throw_if_failed(device_->CreateGraphicsPipelineState(&fullscreen_desc, IID_PPV_ARGS(&camera_depth_preview_pipeline_state_)),
         "Failed to create camera depth preview pipeline.");
+    const auto density_slice_shader = compile_shader(scene_output_shader_source, "density_slice_preview", "ps_5_0");
+    fullscreen_desc.PS = {density_slice_shader->GetBufferPointer(), density_slice_shader->GetBufferSize()};
+    throw_if_failed(device_->CreateGraphicsPipelineState(&fullscreen_desc, IID_PPV_ARGS(&density_slice_pipeline_state_)),
+        "Failed to create density slice pipeline.");
     const ComPtr<ID3DBlob> preview_shader = compile_shader(
         shadow_preview_shader_source, "shadow_depth_preview", "ps_5_0");
     fullscreen_desc.PS = {preview_shader->GetBufferPointer(), preview_shader->GetBufferSize()};

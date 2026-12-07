@@ -1,0 +1,49 @@
+#include "assets/density_volume.h"
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+
+int main()
+{
+    try
+    {
+        const auto first = vr::generate_density_volume();
+        const auto repeat = vr::generate_density_volume();
+        const auto other = vr::generate_density_volume(vr::density_noise_seed + 1);
+        constexpr auto size = vr::density_texture_size;
+        if (first.size() != size * size * size || first != repeat || first == other)
+            throw std::runtime_error("Density size/reproducibility/seed selection failed.");
+        for (float value : first)
+            if (!std::isfinite(value) || value < 0 || value > 1)
+                throw std::runtime_error("Density outside finite [0,1].");
+        const auto [low, high] = std::minmax_element(first.begin(), first.end());
+        if (*high - *low < 0.5f)
+            throw std::runtime_error("Density lacks useful variation.");
+        // Coherent noise should change gently in all three directions; an array
+        // of independent random voxels or duplicated Z slices violates this.
+        for (std::size_t stride : {std::size_t(1), std::size_t(size), std::size_t(size * size)})
+        {
+            float largest_neighbor_change = 0;
+            double total_change = 0;
+            std::size_t count = 0;
+            for (std::size_t i = 0; i < first.size(); ++i)
+            {
+                if ((i / stride) % size == size - 1) continue;
+                const float change = std::abs(first[i + stride] - first[i]);
+                largest_neighbor_change = std::max(largest_neighbor_change, change);
+                total_change += change;
+                ++count;
+            }
+            if (largest_neighbor_change > 0.2f || total_change / count < 0.005)
+                throw std::runtime_error("Density spatial continuity/axis variation failed.");
+        }
+        std::cout << "Density seed reproducibility, bounds and 3D continuity passed.\n";
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

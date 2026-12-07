@@ -4,6 +4,24 @@ SamplerState scene_sampler : register(s0);
 // Camera depth uses the same pixel grid as scene color, with no filtering.
 Texture2D<float> camera_depth : register(t2);
 
+Texture3D<float> fog_density_texture : register(t5);
+SamplerState fog_density_sampler : register(s5); // Linear, clamp, mip0 only.
+cbuffer DensitySliceSettings : register(b5)
+{
+    uint density_slice_index;
+    uint density_texture_depth;
+    uint2 density_slice_padding;
+};
+
+float4 density_slice_preview(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET
+{
+    float slice_z = (density_slice_index + 0.5) / density_texture_depth;
+    float3 coordinates = float3(uv.x, uv.y,slice_z);
+    float density = fog_density_texture.SampleLevel(fog_density_sampler, coordinates, 0.0);
+    
+    return float4(density, density, density, 1.0);
+}
+
 cbuffer CameraRaySettings : register(b3)
 {
     float3 camera_world_position;

@@ -211,6 +211,18 @@ void Renderer::render(const InputState& input)
     if (input.fog_interval_preview_key && !was_fog_interval_preview_key_down_)
         fog_interval_preview_enabled_ = !fog_interval_preview_enabled_;
     was_fog_interval_preview_key_down_ = input.fog_interval_preview_key;
+    if (input.density_slice_key && !was_density_slice_key_down_)
+        density_slice_preview_enabled_ = !density_slice_preview_enabled_;
+    was_density_slice_key_down_ = input.density_slice_key;
+    if (density_slice_preview_enabled_)
+    {
+        if (input.density_slice_previous && !was_density_slice_previous_down_ && density_slice_index_ > 0)
+            --density_slice_index_;
+        if (input.density_slice_next && !was_density_slice_next_down_ && density_slice_index_ + 1 < density_texture_size)
+            ++density_slice_index_;
+    }
+    was_density_slice_previous_down_ = input.density_slice_previous;
+    was_density_slice_next_down_ = input.density_slice_next;
     const bool desaturate = scene_.desaturation_enabled();
 
     throw_if_failed(
@@ -290,7 +302,9 @@ void Renderer::render(const InputState& input)
 
     ID3D12DescriptorHeap* fullscreen_heaps[] = {srv_heap_.Get(), material_sampler_heap_.Get()};
     command_list_->SetDescriptorHeaps(2, fullscreen_heaps);
-    command_list_->SetPipelineState(camera_depth_preview_enabled_
+    command_list_->SetPipelineState(density_slice_preview_enabled_
+        ? density_slice_pipeline_state_.Get()
+        : camera_depth_preview_enabled_
         ? camera_depth_preview_pipeline_state_.Get()
         : (desaturate && !ray_preview_enabled_ && !fog_interval_preview_enabled_)
             ? fullscreen_pipeline_state_.Get() : copy_pipeline_state_.Get());
@@ -299,6 +313,12 @@ void Renderer::render(const InputState& input)
     camera_depth_srv.ptr += 2 * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     command_list_->SetGraphicsRootDescriptorTable(2, color_srv); // t0: scene color
     command_list_->SetGraphicsRootDescriptorTable(5, camera_depth_srv); // t2: camera depth
+    auto density_srv = color_srv;
+    density_srv.ptr += density_srv_index_ *
+        device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    command_list_->SetGraphicsRootDescriptorTable(13, density_srv); // t5: 3D scalar density
+    const UINT density_slice_constants[]{density_slice_index_, density_texture_size, 0, 0};
+    command_list_->SetGraphicsRoot32BitConstants(14, 4, density_slice_constants, 0); // b5
     command_list_->SetGraphicsRoot32BitConstant(6, hdr_debug_enabled_ ? 1u : 0u, 0); // b2
     const float exposure_stops = scene_.exposure_stops();
     command_list_->SetGraphicsRoot32BitConstants(6, 1, &exposure_stops, 1); // b2, second value
@@ -313,7 +333,7 @@ void Renderer::render(const InputState& input)
     command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     command_list_->DrawInstanced(3, 1, 0, 0);
 
-    if (shadow_preview_enabled_) draw_shadow_preview(render_target_view);
+    if (shadow_preview_enabled_ && !density_slice_preview_enabled_) draw_shadow_preview(render_target_view);
 
      D3D12_RESOURCE_BARRIER to_present = transition_barrier(
        render_targets_[frame_index_].Get(),

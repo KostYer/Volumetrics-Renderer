@@ -2,6 +2,7 @@
 
 #include "renderer/gpu_types.h"
 #include "assets/gltf_import.h"
+#include "assets/density_volume.h"
 
 #include <array>
 #include <cstdint>
@@ -30,11 +31,21 @@ public:
     // Diagnostic readback; waits for the GPU. Not used by the interactive render loop.
     std::vector<float> read_shadow_depth();
     std::vector<float> read_camera_depth();
+    std::vector<float> read_density_volume();
     // RGBA floats decoded from the scene target; values above 1 are preserved.
     std::vector<float> read_scene_color();
     std::vector<std::uint8_t> read_presented_color();
 
 private:
+    void create_density_texture();
+    ComPtr<ID3D12Resource> density_texture_;
+    UINT density_srv_index_ = 0;
+    UINT density_slice_index_ = density_texture_size / 2;
+    bool density_slice_preview_enabled_ = false;
+    bool was_density_slice_key_down_ = false;
+    bool was_density_slice_previous_down_ = false;
+    bool was_density_slice_next_down_ = false;
+    ComPtr<ID3D12PipelineState> density_slice_pipeline_state_;
     std::vector<std::uint8_t> read_texture(ID3D12Resource* texture, D3D12_RESOURCE_STATES state);
     UINT last_presented_buffer_ = 0;
     bool hdr_debug_enabled_ = false;

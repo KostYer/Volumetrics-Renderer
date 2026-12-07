@@ -24,10 +24,106 @@ int main()
     {
         vr::Renderer renderer;
         renderer.initialize(window);
+        // Exact 3D readback exercises upload row padding, every Z slice and R32_FLOAT data.
+        if (renderer.read_density_volume() != vr::generate_density_volume())
+            throw std::runtime_error("Density GPU texture differs from the seeded CPU volume.");
         renderer.render_first_frame();
         const auto initial_color = renderer.read_scene_color();
         const auto initial_camera_depth = renderer.read_camera_depth();
         const auto initial_encoded_display = renderer.read_presented_color();
+        const auto density_values = vr::generate_density_volume();
+        // Reference the selected stored Z plane directly, independently of the
+        // shader's normalized Z formula. Bilinear XY filtering uses clamp edges.
+        const auto check_density_slice = [&](const std::vector<std::uint8_t>& pixels,
+                                              UINT slice, UINT width, UINT height)
+        {
+            constexpr UINT size = vr::density_texture_size;
+            if (pixels.size() != std::size_t(width) * height * 4)
+                throw std::runtime_error("Density preview dimensions mismatch.");
+            for (UINT y = 0; y < height; ++y)
+            for (UINT x = 0; x < width; ++x)
+            {
+                const double tx = std::clamp((x + 0.5) * size / width - 0.5, 0.0, double(size - 1));
+                const double ty = std::clamp((y + 0.5) * size / height - 0.5, 0.0, double(size - 1));
+                const auto x0 = static_cast<UINT>(tx), y0 = static_cast<UINT>(ty);
+                const auto x1 = std::min(x0 + 1, size - 1), y1 = std::min(y0 + 1, size - 1);
+                const auto voxel = [&](UINT vx, UINT vy) { return density_values[(slice * size + vy) * size + vx]; };
+                const double top = std::lerp(double(voxel(x0, y0)), double(voxel(x1, y0)), tx - x0);
+                const double bottom = std::lerp(double(voxel(x0, y1)), double(voxel(x1, y1)), tx - x0);
+                const long expected = std::lround(std::lerp(top, bottom, ty - y0) * 255.0);
+                const std::size_t offset = (std::size_t(y) * width + x) * 4;
+                for (UINT channel = 0; channel < 3; ++channel)
+                    if (std::abs(long(pixels[offset + channel]) - expected) > 1)
+                        throw std::runtime_error("Density slice sampling mismatch at slice " + std::to_string(slice));
+                if (pixels[offset + 3] != 255)
+                    throw std::runtime_error("Density preview alpha must be one.");
+            }
+        };
+        RECT density_client{};
+        GetClientRect(window, &density_client);
+        const UINT density_width = density_client.right, density_height = density_client.bottom;
+        vr::InputState density_preview;
+        density_preview.density_slice_key = true;
+        renderer.render(density_preview);
+        const auto initial_slice_display = renderer.read_presented_color();
+        check_density_slice(initial_slice_display, 16, density_width, density_height);
+        if (initial_slice_display == initial_encoded_display || renderer.read_scene_color() != initial_color ||
+            renderer.read_camera_depth() != initial_camera_depth)
+            throw std::runtime_error("Density preview routing changed scene targets or failed to select its output.");
+        renderer.render(density_preview); // Holding N must not toggle back.
+        if (renderer.read_presented_color() != initial_slice_display)
+            throw std::runtime_error("Held density preview toggle changed output.");
+        vr::InputState next_slice, previous_slice;
+        next_slice.density_slice_next = true;
+        previous_slice.density_slice_previous = true;
+        renderer.render(next_slice);
+        const auto next_slice_display = renderer.read_presented_color();
+        check_density_slice(next_slice_display, 17, density_width, density_height);
+        if (next_slice_display == initial_slice_display)
+            throw std::runtime_error("Neighboring density slices unexpectedly identical.");
+        renderer.render(next_slice);
+        if (renderer.read_presented_color() != next_slice_display)
+            throw std::runtime_error("Held slice key skipped multiple layers.");
+        renderer.render(previous_slice);
+        if (renderer.read_presented_color() != initial_slice_display)
+            throw std::runtime_error("Returning to density slice did not reproduce it.");
+        for (UINT step = 0; step < 18; ++step)
+        {
+            renderer.render({});
+            renderer.render(previous_slice);
+        }
+        check_density_slice(renderer.read_presented_color(), 0, density_width, density_height);
+        for (UINT step = 0; step < 34; ++step)
+        {
+            renderer.render({});
+            renderer.render(next_slice);
+        }
+        check_density_slice(renderer.read_presented_color(), 31, density_width, density_height);
+        for (UINT step = 0; step < 15; ++step)
+        {
+            renderer.render({});
+            renderer.render(previous_slice);
+        }
+        if (renderer.read_presented_color() != initial_slice_display)
+            throw std::runtime_error("Slice endpoint traversal changed the density pattern.");
+        vr::InputState unrelated;
+        unrelated.delta_seconds = 0.5f;
+        unrelated.right = unrelated.light_left = unrelated.light_dimmer = unrelated.exposure_up = true;
+        unrelated.shadow_preview_key = unrelated.camera_depth_preview_key = unrelated.hdr_debug_key = true;
+        unrelated.ray_preview_key = unrelated.fog_interval_preview_key = unrelated.desaturation_key = true;
+        unrelated.tone_mapping_key = unrelated.display_encoding_key = true;
+        renderer.render(unrelated);
+        if (renderer.read_presented_color() != initial_slice_display)
+            throw std::runtime_error("Scene controls or another diagnostic changed the density slice.");
+        renderer.render({});
+        unrelated.delta_seconds = 0;
+        unrelated.reset_camera = unrelated.reset_light = unrelated.reset_exposure = true;
+        renderer.render(unrelated); // Restore camera/light/exposure and every toggled mode.
+        renderer.render({});
+        renderer.render(density_preview);
+        if (renderer.read_presented_color() != initial_encoded_display)
+            throw std::runtime_error("Density preview failed to restore scene output.");
+        renderer.render({});
         std::vector<double> startup_transmittance(initial_camera_depth.size(), 1.0);
         const auto unorm_byte = [](float value)
         {
@@ -367,6 +463,8 @@ int main()
                 file.write(reinterpret_cast<const char*>(pixels.data() + pixel), 3);
         };
         export_color("scene-color.ppm", initial_display);
+        export_color("density-slice16.ppm", initial_slice_display);
+        export_color("density-slice17.ppm", next_slice_display);
         vr::InputState desaturate;
         desaturate.desaturation_key = true;
         renderer.render(desaturate);
@@ -753,6 +851,14 @@ int main()
         renderer.render(resized_fog_preview);
         if (renderer.read_presented_color() != resized_output || renderer.read_scene_color() != resized_source)
             throw std::runtime_error("Resized fog diagnostic failed to preserve/restore scene output.");
+        if (renderer.read_density_volume() != vr::generate_density_volume())
+            throw std::runtime_error("Resize or rendering changed the static density texture.");
+        renderer.render(density_preview);
+        check_density_slice(renderer.read_presented_color(), 16, 800, 450);
+        renderer.render({});
+        renderer.render(density_preview);
+        if (renderer.read_presented_color() != resized_output)
+            throw std::runtime_error("Resized density preview failed to restore output.");
         std::cout << "Initialization, runtime shaders, draws, minimize/restore and resize passed.\n";
         std::cout << "Debug-layer validation: " << (renderer.validate_debug_layer() ? "passed" : "unavailable") << '\n';
     }
