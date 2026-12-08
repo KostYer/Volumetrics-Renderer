@@ -1,6 +1,7 @@
 #include "assets/density_volume.h"
 
 #include <cmath>
+#include <stdexcept>
 
 namespace vr
 {
@@ -49,10 +50,11 @@ float value_noise(float x, float y, float z, std::uint32_t seed)
 }
 }
 
-std::vector<float> generate_density_volume(std::uint32_t seed)
+std::vector<float> generate_density_volume(std::uint32_t seed, float cells_across_volume)
 {
+    if (!std::isfinite(cells_across_volume) || cells_across_volume < 1.0f || cells_across_volume > 8.0f)
+        throw std::invalid_argument("Density frequency must be finite and in [1,8].");
     constexpr auto size = density_texture_size;
-    constexpr float cells_across_volume = 4.0f;
     std::vector<float> density(size * size * size);
     for (std::uint32_t z = 0; z < size; ++z)
     for (std::uint32_t y = 0; y < size; ++y)

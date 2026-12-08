@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 int main()
@@ -21,6 +22,31 @@ int main()
         const auto [low, high] = std::minmax_element(first.begin(), first.end());
         if (*high - *low < 0.5f)
             throw std::runtime_error("Density lacks useful variation.");
+        double previous_change = 0.0;
+        for (float frequency : {2.0f, 4.0f, 8.0f})
+        {
+            const auto values = vr::generate_density_volume(vr::density_noise_seed, frequency);
+            if (values != vr::generate_density_volume(vr::density_noise_seed, frequency))
+                throw std::runtime_error("Frequency regeneration is not reproducible.");
+            double change = 0.0;
+            for (std::size_t i = 0; i < values.size(); ++i)
+            {
+                if (!std::isfinite(values[i]) || values[i] < 0 || values[i] > 1)
+                    throw std::runtime_error("Frequency changed density bounds.");
+                if (i % size + 1 < size) change += std::abs(values[i + 1] - values[i]);
+            }
+            if (change <= previous_change)
+                throw std::runtime_error("Higher frequency did not increase spatial variation for the fixed seed.");
+            previous_change = change;
+        }
+        for (float invalid : {0.0f, -1.0f, 9.0f, std::numeric_limits<float>::infinity(),
+                 std::numeric_limits<float>::quiet_NaN()})
+        {
+            bool rejected = false;
+            try { (void)vr::generate_density_volume(vr::density_noise_seed, invalid); }
+            catch (const std::invalid_argument&) { rejected = true; }
+            if (!rejected) throw std::runtime_error("Invalid frequency accepted.");
+        }
         // Coherent noise should change gently in all three directions; an array
         // of independent random voxels or duplicated Z slices violates this.
         for (std::size_t stride : {std::size_t(1), std::size_t(size), std::size_t(size * size)})

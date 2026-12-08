@@ -196,6 +196,13 @@ void Renderer::render(const InputState& input)
     wait_for_current_frame_resources();
 
     scene_.update(input);
+    if (input.density_frequency_key && !was_density_frequency_key_down_)
+    {
+        density_frequency_ = density_frequency_ == 4.0f ? 8.0f
+            : density_frequency_ == 8.0f ? 2.0f : 4.0f;
+        create_density_texture();
+    }
+    was_density_frequency_key_down_ = input.density_frequency_key;
     if (input.shadow_preview_key && !was_shadow_preview_key_down_)
         shadow_preview_enabled_ = !shadow_preview_enabled_;
     was_shadow_preview_key_down_ = input.shadow_preview_key;

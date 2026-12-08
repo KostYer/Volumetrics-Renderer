@@ -7,8 +7,11 @@ namespace vr
 {
 inline constexpr std::uint32_t density_texture_size = 32;
 inline constexpr std::uint32_t density_noise_seed = 1337;
+inline constexpr float density_noise_frequency = 4.0f;
 
 // Scalar density multipliers in [0,1], x fastest, then y, then z.
-// Startup-only CPU generation; seed selects a reproducible spatial pattern.
-std::vector<float> generate_density_volume(std::uint32_t seed = density_noise_seed);
+// Frequency is noise lattice cells across each volume axis, supported range [1,8].
+// Seed and frequency together select a reproducible spatial pattern.
+std::vector<float> generate_density_volume(std::uint32_t seed = density_noise_seed,
+    float cells_across_volume = density_noise_frequency);
 }

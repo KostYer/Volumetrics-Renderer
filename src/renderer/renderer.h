@@ -41,6 +41,8 @@ private:
     ComPtr<ID3D12Resource> density_texture_;
     UINT density_srv_index_ = 0;
     UINT density_slice_index_ = density_texture_size / 2;
+    float density_frequency_ = density_noise_frequency;
+    bool was_density_frequency_key_down_ = false;
     bool density_slice_preview_enabled_ = false;
     bool was_density_slice_key_down_ = false;
     bool was_density_slice_previous_down_ = false;

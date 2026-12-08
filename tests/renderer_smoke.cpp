@@ -31,7 +31,7 @@ int main()
         const auto initial_color = renderer.read_scene_color();
         const auto initial_camera_depth = renderer.read_camera_depth();
         const auto initial_encoded_display = renderer.read_presented_color();
-        const auto density_values = vr::generate_density_volume();
+        auto density_values = vr::generate_density_volume();
         // CPU trilinear reconstruction of the stored scalar field, including
         // half-texel positioning and clamp edges. No GPU sampling/readback is
         // used to derive the expected transmission.
@@ -97,6 +97,27 @@ int main()
         renderer.render(density_preview); // Holding N must not toggle back.
         if (renderer.read_presented_color() != initial_slice_display)
             throw std::runtime_error("Held density preview toggle changed output.");
+        vr::InputState frequency_key;
+        frequency_key.density_frequency_key = true;
+        std::vector<std::vector<std::uint8_t>> frequency_slices;
+        for (float frequency : {8.0f, 2.0f, 4.0f})
+        {
+            renderer.render({});
+            renderer.render(frequency_key);
+            density_values = vr::generate_density_volume(vr::density_noise_seed, frequency);
+            if (renderer.read_density_volume() != density_values)
+                throw std::runtime_error("Frequency change did not replace GPU density.");
+            auto pixels = renderer.read_presented_color();
+            check_density_slice(pixels, 16, density_width, density_height);
+            frequency_slices.push_back(pixels);
+            renderer.render(frequency_key);
+            if (renderer.read_presented_color() != pixels)
+                throw std::runtime_error("Held frequency key repeated.");
+            if (renderer.read_scene_color() != initial_color || renderer.read_camera_depth() != initial_camera_depth)
+                throw std::runtime_error("Frequency change altered scene color/depth targets.");
+        }
+        if (frequency_slices[0] == frequency_slices[1] || frequency_slices[2] != initial_slice_display)
+            throw std::runtime_error("Frequency selection or exact restoration failed.");
         vr::InputState next_slice, previous_slice;
         next_slice.density_slice_next = true;
         previous_slice.density_slice_previous = true;
@@ -147,6 +168,14 @@ int main()
         renderer.render(density_preview);
         if (renderer.read_presented_color() != initial_encoded_display)
             throw std::runtime_error("Density preview failed to restore scene output.");
+        for (float frequency : {8.0f, 2.0f, 4.0f})
+        {
+            renderer.render({});
+            renderer.render(frequency_key);
+            const auto output = renderer.read_presented_color();
+            if ((output == initial_encoded_display) != (frequency == 4.0f))
+                throw std::runtime_error("Fog composition frequency change/restoration failed.");
+        }
         renderer.render({});
         std::vector<double> startup_transmittance(initial_camera_depth.size(), 1.0);
         const auto unorm_byte = [](float value)
@@ -523,6 +552,8 @@ int main()
         };
         export_color("scene-color.ppm", initial_display);
         export_color("density-slice16.ppm", initial_slice_display);
+        export_color("density-frequency8.ppm", frequency_slices[0]);
+        export_color("density-frequency2.ppm", frequency_slices[1]);
         export_color("density-slice17.ppm", next_slice_display);
         vr::InputState desaturate;
         desaturate.desaturation_key = true;

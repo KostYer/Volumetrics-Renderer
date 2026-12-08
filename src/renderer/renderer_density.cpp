@@ -7,7 +7,9 @@ namespace vr
 {
 void Renderer::create_density_texture()
 {
-    const auto density = generate_density_volume();
+    const auto density = generate_density_volume(density_noise_seed, density_frequency_);
+    // A frequency change replaces the resource and its SRV: finish all readers first.
+    if (density_texture_) wait_for_gpu();
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE3D;
     desc.Width = desc.Height = density_texture_size;
