@@ -32,6 +32,30 @@ int main()
         const auto initial_camera_depth = renderer.read_camera_depth();
         const auto initial_encoded_display = renderer.read_presented_color();
         const auto density_values = vr::generate_density_volume();
+        // CPU trilinear reconstruction of the stored scalar field, including
+        // half-texel positioning and clamp edges. No GPU sampling/readback is
+        // used to derive the expected transmission.
+        const auto sample_density = [&](double u, double v, double w)
+        {
+            constexpr int size = vr::density_texture_size;
+            const double x = std::clamp(u * size - 0.5, 0.0, double(size - 1));
+            const double y = std::clamp(v * size - 0.5, 0.0, double(size - 1));
+            const double z = std::clamp(w * size - 0.5, 0.0, double(size - 1));
+            const int x0 = int(x), y0 = int(y), z0 = int(z);
+            const int x1 = std::min(x0 + 1, size - 1);
+            const int y1 = std::min(y0 + 1, size - 1);
+            const int z1 = std::min(z0 + 1, size - 1);
+            const double fx = x - x0, fy = y - y0, fz = z - z0;
+            const float* values = density_values.data();
+            const auto row = [&](int iy, int iz)
+            {
+                const int offset = (iz * size + iy) * size;
+                return values[offset + x0] * (1 - fx) + values[offset + x1] * fx;
+            };
+            const double low = row(y0, z0) * (1 - fy) + row(y1, z0) * fy;
+            const double high = row(y0, z1) * (1 - fy) + row(y1, z1) * fy;
+            return low * (1 - fz) + high * fz;
+        };
         // Reference the selected stored Z plane directly, independently of the
         // shader's normalized Z formula. Bilinear XY filtering uses clamp edges.
         const auto check_density_slice = [&](const std::vector<std::uint8_t>& pixels,
@@ -175,6 +199,7 @@ int main()
             // Intersect unnormalized (-screenX, screenY, -1) rays in world space,
             // clip in camera-forward units, then convert the surviving length to metres.
             std::size_t clear_hits = 0, hidden_hits = 0, shortened_hits = 0, beyond_hits = 0;
+            double minimum_mean_density = 1.0, maximum_mean_density = 0.0;
             const auto check_fog_image = [&](const std::vector<std::uint8_t>& pixels, double camera_z)
             {
                 const auto depths = renderer.read_camera_depth();
@@ -222,7 +247,31 @@ int main()
                     }
                     const double world_length = std::max(0.0, exit - entry) *
                         std::sqrt(1.0 + horizontal * horizontal + vertical * vertical);
-                    transmission[index] = std::exp(-0.025 * world_length);
+                    double mean_density = 0.0;
+                    if (world_length > 0.0)
+                    {
+                        // Integrate in camera-forward coordinates, independently
+                        // of the shader's normalized world ray and local matrix.
+                        // The authored GLB has no rotation; local +Z is world -Z.
+                        constexpr int samples = 64;
+                        for (int sample = 0; sample < samples; ++sample)
+                        {
+                            const double forward = entry + (exit - entry) * (sample + 0.5) / samples;
+                            const double wx = origin[0] + direction[0] * forward;
+                            const double wy = origin[1] + direction[1] * forward;
+                            const double wz = origin[2] + direction[2] * forward;
+                            mean_density += sample_density(
+                                (wx - lower[0]) / (upper[0] - lower[0]),
+                                (wy - lower[1]) / (upper[1] - lower[1]),
+                                (upper[2] - wz) / (upper[2] - lower[2])) / samples;
+                        }
+                        minimum_mean_density = std::min(minimum_mean_density, mean_density);
+                        maximum_mean_density = std::max(maximum_mean_density, mean_density);
+                    }
+                    transmission[index] = std::exp(-0.025 * world_length * mean_density);
+                    if (transmission[index] < std::exp(-0.025 * world_length) - 1e-9 ||
+                        transmission[index] > 1.0)
+                        throw std::runtime_error("Density0..1 must retain at least uniform-density1 transmission.");
                     const long expected = std::lround(transmission[index] * 255);
                     if (std::abs(static_cast<long>(pixels[index * 4]) - expected) > 1 ||
                         std::abs(static_cast<long>(pixels[index * 4 + 1]) - expected) > 1 ||
@@ -261,6 +310,12 @@ int main()
             fog_toggle.fog_interval_preview_key = true;
             renderer.render(fog_toggle);
             const auto outside = renderer.read_presented_color();
+            {
+                std::ofstream preview("fog-transmittance.ppm", std::ios::binary);
+                preview << "P6\n" << width << ' ' << height << "\n255\n";
+                for (std::size_t pixel = 0; pixel < outside.size(); pixel += 4)
+                    preview.write(reinterpret_cast<const char*>(outside.data() + pixel), 3);
+            }
             startup_transmittance = check_fog_image(outside, 25.0);
             for (std::size_t pixel = 0; pixel < outside.size(); pixel += 4)
             {
@@ -314,6 +369,10 @@ int main()
             // and beyond-exit opaque samples are not required from these camera poses.
             if (clear_hits == 0 || shortened_hits == 0)
                 throw std::runtime_error("Fog depth fixture needs both clear and shortened intervals.");
+            if (maximum_mean_density - minimum_mean_density < 0.05)
+                throw std::runtime_error("Fog integration fixture needs differing mean densities along rays.");
+            std::cout << "Ray mean density range: " << minimum_mean_density << ".."
+                << maximum_mean_density << "\n";
         }
         // Ray preview must encode directions, independently of position and surfaces.
         vr::InputState ray_toggle;

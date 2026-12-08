@@ -126,6 +126,7 @@ bool intersect_fog_box(float3 local_origin, float3 local_direction,
     return exit_distance > enter_distance;  
 }
 
+
 float fog_transmittance(float distance_inside)
 {
     float transmittance = 1.0f;
@@ -137,6 +138,30 @@ float fog_transmittance(float distance_inside)
     transmittance = exp(-extinction_per_world_unit * distance_inside);
     return transmittance;
 }
+
+
+float integrate_fog_density(float3 local_origin, float3 local_direction,float enter_distance, float exit_distance)
+{
+    if (exit_distance <= enter_distance) return 0.0;
+    
+    int steps = 64;
+    float step_length = (exit_distance - enter_distance) / steps;
+    
+    float density_accumulated = 0.0f;
+    for (int step = 0; step < steps; step++)
+    {
+        float sample_distance = enter_distance + (step + 0.5) * step_length;
+        float3 local_position = local_origin + local_direction * sample_distance;
+        float3 coordinates = (local_position - fog_bounds_min) / (fog_bounds_max - fog_bounds_min);
+        
+        float density = fog_density_texture.SampleLevel(fog_density_sampler, coordinates, 0.0);
+        density_accumulated += density * step_length;
+    }
+   
+    return density_accumulated ;
+}
+    
+   
 
 float4 fog_interval_preview(float2 uv, float2 pixel_position)
 {
@@ -165,11 +190,10 @@ float4 fog_interval_preview(float2 uv, float2 pixel_position)
     float reject_mul = exit_distance <= enter_distance ? 0 : 1;
  
     float distance_inside = (exit_distance - enter_distance) * reject_mul;
-    float transmittance = fog_transmittance(distance_inside);
+  //  float transmittance = fog_transmittance(distance_inside);
+    float sampled_density = integrate_fog_density(local_origin, local_direction, enter_distance, exit_distance);
+    float transmittance = fog_transmittance(sampled_density);
     return float4(transmittance, transmittance, transmittance, 1);
-    // 50 world units reaches full green; the offset keeps short hits visible.
-    /*float brightness = 0.15 * reject_mul + 0.85 * saturate(distance_inside / 50.0);
-    return float4(0, 0, brightness, 1);*/
 }
 
 cbuffer OutputSettings : register(b2)
