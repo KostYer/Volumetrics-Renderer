@@ -133,10 +133,17 @@ float fog_transmittance(float distance_inside)
  
     if (distance_inside < 0) return transmittance;
     
-    float extinction_per_world_unit = 0.025;
+    float extinction_per_world_unit = 0.08;
   
     transmittance = exp(-extinction_per_world_unit * distance_inside);
     return transmittance;
+}
+
+float shape_fog_density (float raw_density) //cut off trashhold value
+{
+    float threshold = 0.4f;
+    float shaped_density = saturate((raw_density - threshold)/(1 - threshold));
+    return shaped_density;
 }
 
 
@@ -155,6 +162,7 @@ float integrate_fog_density(float3 local_origin, float3 local_direction,float en
         float3 coordinates = (local_position - fog_bounds_min) / (fog_bounds_max - fog_bounds_min);
         
         float density = fog_density_texture.SampleLevel(fog_density_sampler, coordinates, 0.0);
+        density = shape_fog_density(density);
         density_accumulated += density * step_length;
     }
    
