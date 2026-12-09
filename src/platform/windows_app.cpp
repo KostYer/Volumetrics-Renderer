@@ -75,6 +75,7 @@ InputState poll_input(HWND window, WindowState& state)
     input.fog_interval_preview_key = is_key_down('I');
     input.density_slice_key = is_key_down('N');
     input.density_frequency_key = is_key_down('F');
+    input.density_octaves_key = is_key_down('B');
     input.density_slice_previous = is_key_down(VK_OEM_4); // [
     input.density_slice_next = is_key_down(VK_OEM_6); // ]
     input.exposure_down = is_key_down('1');

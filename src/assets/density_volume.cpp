@@ -50,10 +50,13 @@ float value_noise(float x, float y, float z, std::uint32_t seed)
 }
 }
 
-std::vector<float> generate_density_volume(std::uint32_t seed, float cells_across_volume)
+std::vector<float> generate_density_volume(std::uint32_t seed, float cells_across_volume,
+    std::uint32_t octave_count)
 {
     if (!std::isfinite(cells_across_volume) || cells_across_volume < 1.0f || cells_across_volume > 8.0f)
         throw std::invalid_argument("Density frequency must be finite and in [1,8].");
+    if (octave_count < 1 || octave_count > 2)
+        throw std::invalid_argument("Density octave count must be one or two.");
     constexpr auto size = density_texture_size;
     std::vector<float> density(size * size * size);
     for (std::uint32_t z = 0; z < size; ++z)
@@ -63,7 +66,21 @@ std::vector<float> generate_density_volume(std::uint32_t seed, float cells_acros
         const float px = (static_cast<float>(x) + 0.5f) / size * cells_across_volume;
         const float py = (static_cast<float>(y) + 0.5f) / size * cells_across_volume;
         const float pz = (static_cast<float>(z) + 0.5f) / size * cells_across_volume;
-        density[(z * size + y) * size + x] = value_noise(px, py, pz, seed);
+        //octaves logic
+        float weighted_density = 0.0f;
+        float total_weight = 0.0f;
+        float frequency_multiplier = 1.0f;
+        float weight = 1.0f;
+        for (std::uint32_t octave = 0; octave < octave_count; ++octave)
+        {
+            const float layer_density = value_noise(px * frequency_multiplier,py * frequency_multiplier,pz * frequency_multiplier, seed);
+              
+            weighted_density += layer_density * weight;
+            total_weight += weight;
+            frequency_multiplier *= 2.0f;
+            weight *= 0.5f;
+        }
+        density[(z * size + y) * size + x] = weighted_density / total_weight;
     }
     return density;
 }

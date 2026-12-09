@@ -118,6 +118,34 @@ int main()
         }
         if (frequency_slices[0] == frequency_slices[1] || frequency_slices[2] != initial_slice_display)
             throw std::runtime_error("Frequency selection or exact restoration failed.");
+        vr::InputState octaves_key;
+        octaves_key.density_octaves_key = true;
+        renderer.render({});
+        renderer.render(octaves_key);
+        density_values = vr::generate_density_volume(vr::density_noise_seed, 4.0f, 2);
+        const auto two_octave_slice = renderer.read_presented_color();
+        check_density_slice(two_octave_slice, 16, density_width, density_height);
+        if (renderer.read_density_volume() != density_values || two_octave_slice == initial_slice_display)
+            throw std::runtime_error("Octave control did not replace the density field.");
+        renderer.render(octaves_key);
+        if (renderer.read_presented_color() != two_octave_slice)
+            throw std::runtime_error("Held octave key repeated.");
+        for (float frequency : {8.0f, 2.0f, 4.0f})
+        {
+            renderer.render({});
+            renderer.render(frequency_key);
+            density_values = vr::generate_density_volume(vr::density_noise_seed, frequency, 2);
+            if (renderer.read_density_volume() != density_values)
+                throw std::runtime_error("Frequency control lost the selected octave count.");
+            check_density_slice(renderer.read_presented_color(), 16, density_width, density_height);
+        }
+        renderer.render({});
+        renderer.render(octaves_key);
+        density_values = vr::generate_density_volume();
+        if (renderer.read_density_volume() != density_values ||
+            renderer.read_presented_color() != initial_slice_display ||
+            renderer.read_scene_color() != initial_color || renderer.read_camera_depth() != initial_camera_depth)
+            throw std::runtime_error("Octave cycle restoration or scene target preservation failed.");
         vr::InputState next_slice, previous_slice;
         next_slice.density_slice_next = true;
         previous_slice.density_slice_previous = true;
@@ -176,6 +204,16 @@ int main()
             if ((output == initial_encoded_display) != (frequency == 4.0f))
                 throw std::runtime_error("Fog composition frequency change/restoration failed.");
         }
+        renderer.render({});
+        renderer.render(octaves_key);
+        const auto two_octave_fog = renderer.read_presented_color();
+        if (two_octave_fog == initial_encoded_display || renderer.read_scene_color() != initial_color ||
+            renderer.read_camera_depth() != initial_camera_depth)
+            throw std::runtime_error("Octave change did not affect fog alone.");
+        renderer.render({});
+        renderer.render(octaves_key);
+        if (renderer.read_presented_color() != initial_encoded_display)
+            throw std::runtime_error("Single-octave fog was not restored exactly.");
         renderer.render({});
         std::vector<double> startup_transmittance(initial_camera_depth.size(), 1.0);
         const auto unorm_byte = [](float value)
@@ -554,6 +592,8 @@ int main()
         export_color("density-slice16.ppm", initial_slice_display);
         export_color("density-frequency8.ppm", frequency_slices[0]);
         export_color("density-frequency2.ppm", frequency_slices[1]);
+        export_color("density-two-octaves.ppm", two_octave_slice);
+        export_color("fog-two-octaves.ppm", two_octave_fog);
         export_color("density-slice17.ppm", next_slice_display);
         vr::InputState desaturate;
         desaturate.desaturation_key = true;

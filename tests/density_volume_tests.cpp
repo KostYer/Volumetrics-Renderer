@@ -23,6 +23,33 @@ int main()
         if (*high - *low < 0.5f)
             throw std::runtime_error("Density lacks useful variation.");
         double previous_change = 0.0;
+        // Independently combine complete single-scale fields. Normalization must
+        // preserve amplitude rather than making a second layer increase density.
+        for (float frequency : {2.0f, 4.0f})
+        {
+            const auto broad = vr::generate_density_volume(vr::density_noise_seed, frequency);
+            const auto fine = vr::generate_density_volume(vr::density_noise_seed, frequency * 2.0f);
+            const auto layered = vr::generate_density_volume(vr::density_noise_seed, frequency, 2);
+            if (layered == broad || layered == fine ||
+                layered != vr::generate_density_volume(vr::density_noise_seed, frequency, 2) ||
+                layered == vr::generate_density_volume(vr::density_noise_seed + 1, frequency, 2))
+                throw std::runtime_error("Octave scale/seed selection or reproducibility failed.");
+            for (std::size_t i = 0; i < layered.size(); ++i)
+                if (std::abs(layered[i] - (broad[i] + 0.5f * fine[i]) / 1.5f) > 0.000001f)
+                    throw std::runtime_error("Octave density is not the normalized blend of both scales.");
+        }
+        for (float value : vr::generate_density_volume(vr::density_noise_seed, 8.0f, 2))
+            if (!std::isfinite(value) || value < 0 || value > 1)
+                throw std::runtime_error("Highest octave preset exceeds density bounds.");
+        if (first != vr::generate_density_volume(vr::density_noise_seed, 4.0f, 1))
+            throw std::runtime_error("Single octave changed the existing default field.");
+        for (std::uint32_t invalid : {0u, 3u, std::numeric_limits<std::uint32_t>::max()})
+        {
+            bool rejected = false;
+            try { (void)vr::generate_density_volume(vr::density_noise_seed, 4.0f, invalid); }
+            catch (const std::invalid_argument&) { rejected = true; }
+            if (!rejected) throw std::runtime_error("Invalid octave count accepted.");
+        }
         for (float frequency : {2.0f, 4.0f, 8.0f})
         {
             const auto values = vr::generate_density_volume(vr::density_noise_seed, frequency);
