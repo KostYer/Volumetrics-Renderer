@@ -25,6 +25,8 @@ struct InputState
     bool density_slice_key = false;
     bool density_frequency_key = false;
     bool density_octaves_key = false;
+    bool fog_animation_key = false;
+    bool reset_fog_animation = false;
     bool density_slice_previous = false, density_slice_next = false;
     bool exposure_down = false, exposure_up = false, reset_exposure = false;
     bool tone_mapping_key = false;

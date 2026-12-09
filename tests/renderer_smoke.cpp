@@ -33,19 +33,18 @@ int main()
         const auto initial_encoded_display = renderer.read_presented_color();
         auto density_values = vr::generate_density_volume();
         // CPU trilinear reconstruction of the stored scalar field, including
-        // half-texel positioning and clamp edges. No GPU sampling/readback is
+        // half-texel positioning and wrapped edges. No GPU sampling/readback is
         // used to derive the expected transmission.
         const auto sample_density = [&](double u, double v, double w)
         {
             constexpr int size = vr::density_texture_size;
-            const double x = std::clamp(u * size - 0.5, 0.0, double(size - 1));
-            const double y = std::clamp(v * size - 0.5, 0.0, double(size - 1));
-            const double z = std::clamp(w * size - 0.5, 0.0, double(size - 1));
-            const int x0 = int(x), y0 = int(y), z0 = int(z);
-            const int x1 = std::min(x0 + 1, size - 1);
-            const int y1 = std::min(y0 + 1, size - 1);
-            const int z1 = std::min(z0 + 1, size - 1);
-            const double fx = x - x0, fy = y - y0, fz = z - z0;
+            const double x = (u - std::floor(u)) * size - 0.5;
+            const double y = (v - std::floor(v)) * size - 0.5;
+            const double z = (w - std::floor(w)) * size - 0.5;
+            const int ix = int(std::floor(x)), iy = int(std::floor(y)), iz = int(std::floor(z));
+            const int x0 = (ix + size) % size, y0 = (iy + size) % size, z0 = (iz + size) % size;
+            const int x1 = (x0 + 1) % size, y1 = (y0 + 1) % size, z1 = (z0 + 1) % size;
+            const double fx = x - ix, fy = y - iy, fz = z - iz;
             const float* values = density_values.data();
             const auto row = [&](int iy, int iz)
             {
@@ -267,7 +266,8 @@ int main()
             // clip in camera-forward units, then convert the surviving length to metres.
             std::size_t clear_hits = 0, hidden_hits = 0, shortened_hits = 0, beyond_hits = 0;
             double minimum_mean_density = 1.0, maximum_mean_density = 0.0;
-            const auto check_fog_image = [&](const std::vector<std::uint8_t>& pixels, double camera_z)
+            const auto check_fog_image = [&](const std::vector<std::uint8_t>& pixels, double camera_z,
+                                             double scroll_offset = 0.0)
             {
                 const auto depths = renderer.read_camera_depth();
                 std::vector<double> transmission(depths.size());
@@ -315,6 +315,7 @@ int main()
                     const double world_length = std::max(0.0, exit - entry) *
                         std::sqrt(1.0 + horizontal * horizontal + vertical * vertical);
                     double mean_density = 0.0;
+                    double raw_mean_density = 0.0;
                     if (world_length > 0.0)
                     {
                         // Integrate in camera-forward coordinates, independently
@@ -327,16 +328,26 @@ int main()
                             const double wx = origin[0] + direction[0] * forward;
                             const double wy = origin[1] + direction[1] * forward;
                             const double wz = origin[2] + direction[2] * forward;
-                            mean_density += sample_density(
-                                (wx - lower[0]) / (upper[0] - lower[0]),
+                            const double raw_density = sample_density(
+                                (wx - lower[0]) / (upper[0] - lower[0]) - scroll_offset,
                                 (wy - lower[1]) / (upper[1] - lower[1]),
-                                (upper[2] - wz) / (upper[2] - lower[2])) / samples;
+                                (upper[2] - wz) / (upper[2] - lower[2]));
+                            raw_mean_density += raw_density / samples;
+                            // Threshold selects empty regions AFTER trilinear sampling.
+                            // Piecewise reference: [0,.4] is empty; [.4,1] ramps to one.
+                            const double shaped_density = raw_density <= 0.4 ? 0.0
+                                : raw_density >= 1.0 ? 1.0 : (raw_density - 0.4) / 0.6;
+                            mean_density += shaped_density / samples;
                         }
                         minimum_mean_density = std::min(minimum_mean_density, mean_density);
                         maximum_mean_density = std::max(maximum_mean_density, mean_density);
                     }
-                    transmission[index] = std::exp(-0.025 * world_length * mean_density);
-                    if (transmission[index] < std::exp(-0.025 * world_length) - 1e-9 ||
+                    transmission[index] = std::exp(-0.08 * world_length * mean_density);
+                    const double raw_transmission = std::exp(-0.08 * world_length * raw_mean_density);
+                    if (transmission[index] + 1e-9 < raw_transmission ||
+                        long(pixels[index * 4]) + 1 < std::lround(raw_transmission * 255))
+                        throw std::runtime_error("Threshold shaping reduced transmission at fixed extinction.");
+                    if (transmission[index] < std::exp(-0.08 * world_length) - 1e-9 ||
                         transmission[index] > 1.0)
                         throw std::runtime_error("Density0..1 must retain at least uniform-density1 transmission.");
                     const long expected = std::lround(transmission[index] * 255);
@@ -396,6 +407,54 @@ int main()
             renderer.render(fog_toggle);
             if (renderer.read_presented_color() != outside)
                 throw std::runtime_error("Held I repeatedly toggled fog preview.");
+            // Same two seconds split across frames: holding M must keep playing.
+            vr::InputState animate;
+            animate.fog_animation_key = true;
+            animate.delta_seconds = 1.0f;
+            renderer.render(animate);
+            renderer.render(animate);
+            const auto after_two_seconds = renderer.read_presented_color();
+            if (after_two_seconds == outside)
+                throw std::runtime_error("Fog animation did not move the sampled density field.");
+            check_fog_image(after_two_seconds, 25.0, 0.1);
+            // The reference renders release M; press again to pause, preserving phase.
+            animate.delta_seconds = 3.0f;
+            renderer.render(animate);
+            vr::InputState elapsed;
+            elapsed.delta_seconds = 3.0f;
+            renderer.render(elapsed);
+            if (renderer.read_presented_color() != after_two_seconds)
+                throw std::runtime_error("Pausing fog reset or advanced its displacement.");
+            animate.delta_seconds = 0.0f;
+            renderer.render(animate); // Resume without a jump.
+            if (renderer.read_presented_color() != after_two_seconds)
+                throw std::runtime_error("Resuming fog changed phase at zero elapsed time.");
+            elapsed.delta_seconds = 18.0f;
+            renderer.render(elapsed); // 20 running seconds in total: one full tile.
+            if (renderer.read_presented_color() != outside)
+                throw std::runtime_error("A complete fog animation cycle did not restore the initial field.");
+            vr::InputState raw_slice;
+            raw_slice.density_slice_key = true;
+            raw_slice.delta_seconds = 1.0f;
+            renderer.render(raw_slice);
+            if (renderer.read_presented_color() != initial_slice_display ||
+                renderer.read_density_volume() != density_values)
+                throw std::runtime_error("Animation changed the raw density slice or stored voxels.");
+            renderer.render({});
+            raw_slice.delta_seconds = 0.0f;
+            renderer.render(raw_slice); // Restore I.
+            vr::InputState reset_animation;
+            reset_animation.reset_fog_animation = true;
+            renderer.render(reset_animation);
+            elapsed.delta_seconds = 2.0f;
+            renderer.render(elapsed);
+            if (renderer.read_presented_color() != outside)
+                throw std::runtime_error("Fog reset failed to restore phase zero and pause.");
+            animate.delta_seconds = 2.0f;
+            renderer.render(animate);
+            if (renderer.read_presented_color() != after_two_seconds)
+                throw std::runtime_error("Fog displacement depends on frame count instead of elapsed time.");
+            renderer.render(reset_animation);
             vr::InputState back_up;
             back_up.camera_scroll_steps = -40; // Far enough back to see around the box.
             renderer.render(back_up);

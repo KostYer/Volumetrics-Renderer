@@ -29,7 +29,7 @@ float blend(float first, float second, float weight)
     return first + (second - first) * weight;
 }
 
-float value_noise(float x, float y, float z, std::uint32_t seed)
+float value_noise(float x, float y, float z, std::uint32_t seed, std::uint32_t period)
 {
     const auto ix = static_cast<std::uint32_t>(std::floor(x));
     const auto iy = static_cast<std::uint32_t>(std::floor(y));
@@ -37,13 +37,19 @@ float value_noise(float x, float y, float z, std::uint32_t seed)
     const float wx = smooth_weight(x - static_cast<float>(ix));
     const float wy = smooth_weight(y - static_cast<float>(iy));
     const float wz = smooth_weight(z - static_cast<float>(iz));
+    // Reuse lattice corners across opposite faces, at each octave's period.
+    // The first/last voxels are distinct samples around this continuous seam.
+    const auto corner = [=](std::uint32_t cx, std::uint32_t cy, std::uint32_t cz)
+    {
+        return lattice_value(cx % period, cy % period, cz % period, seed);
+    };
     float layers[2]{};
     for (std::uint32_t dz = 0; dz < 2; ++dz)
     {
-        const float bottom = blend(lattice_value(ix, iy, iz + dz, seed),
-            lattice_value(ix + 1, iy, iz + dz, seed), wx);
-        const float top = blend(lattice_value(ix, iy + 1, iz + dz, seed),
-            lattice_value(ix + 1, iy + 1, iz + dz, seed), wx);
+        const float bottom = blend(corner(ix, iy, iz + dz),
+            corner(ix + 1, iy, iz + dz), wx);
+        const float top = blend(corner(ix, iy + 1, iz + dz),
+            corner(ix + 1, iy + 1, iz + dz), wx);
         layers[dz] = blend(bottom, top, wy);
     }
     return blend(layers[0], layers[1], wz);
@@ -53,8 +59,9 @@ float value_noise(float x, float y, float z, std::uint32_t seed)
 std::vector<float> generate_density_volume(std::uint32_t seed, float cells_across_volume,
     std::uint32_t octave_count)
 {
-    if (!std::isfinite(cells_across_volume) || cells_across_volume < 1.0f || cells_across_volume > 8.0f)
-        throw std::invalid_argument("Density frequency must be finite and in [1,8].");
+    if (!std::isfinite(cells_across_volume) || cells_across_volume < 1.0f || cells_across_volume > 8.0f ||
+        std::floor(cells_across_volume) != cells_across_volume)
+        throw std::invalid_argument("Periodic density frequency must be an integer in [1,8].");
     if (octave_count < 1 || octave_count > 2)
         throw std::invalid_argument("Density octave count must be one or two.");
     constexpr auto size = density_texture_size;
@@ -73,7 +80,9 @@ std::vector<float> generate_density_volume(std::uint32_t seed, float cells_acros
         float weight = 1.0f;
         for (std::uint32_t octave = 0; octave < octave_count; ++octave)
         {
-            const float layer_density = value_noise(px * frequency_multiplier,py * frequency_multiplier,pz * frequency_multiplier, seed);
+            const auto period = static_cast<std::uint32_t>(cells_across_volume * frequency_multiplier);
+            const float layer_density = value_noise(px * frequency_multiplier,
+                py * frequency_multiplier, pz * frequency_multiplier, seed, period);
               
             weighted_density += layer_density * weight;
             total_weight += weight;

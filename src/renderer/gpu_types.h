@@ -55,6 +55,16 @@ static_assert(sizeof(FogBoxConstants) == 80);
 static_assert(offsetof(FogBoxConstants, bounds_min) == 48);
 static_assert(offsetof(FogBoxConstants, bounds_max) == 64);
 
+struct DensitySliceConstants
+{
+    std::uint32_t slice_index;
+    std::uint32_t texture_depth;
+    float fog_scroll_offset;
+    float padding = 0;
+};
+static_assert(sizeof(DensitySliceConstants) == 16);
+static_assert(offsetof(DensitySliceConstants, fog_scroll_offset) == 8);
+
 struct DrawConstants
 {
     float model[4][4];

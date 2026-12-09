@@ -45,6 +45,9 @@ private:
     bool was_density_frequency_key_down_ = false;
     std::uint32_t density_octave_count_ = 1;
     bool was_density_octaves_key_down_ = false;
+    double fog_scroll_offset_ = 0.0; // Normalized texture displacement, modulo one tile.
+    bool fog_animation_enabled_ = false;
+    bool was_fog_animation_key_down_ = false;
     bool density_slice_preview_enabled_ = false;
     bool was_density_slice_key_down_ = false;
     bool was_density_slice_previous_down_ = false;

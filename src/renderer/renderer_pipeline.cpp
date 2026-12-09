@@ -212,7 +212,7 @@ void Renderer::create_lit_mesh_pipeline()
     D3D12_ROOT_SIGNATURE_DESC root_signature_desc{};
     root_signature_desc.NumParameters = static_cast<UINT>(sizeof(root_parameters) / sizeof(root_parameters[0]));
     root_signature_desc.pParameters = root_parameters;
-    D3D12_STATIC_SAMPLER_DESC static_samplers[]{sampler_desc, sampler_desc, sampler_desc};
+    D3D12_STATIC_SAMPLER_DESC static_samplers[]{sampler_desc, sampler_desc, sampler_desc, sampler_desc};
     static_samplers[1].ShaderRegister = 0;
     static_samplers[1].Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
     static_samplers[1].ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
@@ -220,7 +220,12 @@ void Renderer::create_lit_mesh_pipeline()
     static_samplers[2].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
     static_samplers[2].ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
     static_samplers[2].MaxLOD = 0.0f;
-    root_signature_desc.NumStaticSamplers = 3;
+    static_samplers[3] = static_samplers[2];
+    static_samplers[3].ShaderRegister = 6;
+    static_samplers[3].AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    static_samplers[3].AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    static_samplers[3].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    root_signature_desc.NumStaticSamplers = 4;
     root_signature_desc.pStaticSamplers = static_samplers;
     root_signature_desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 

@@ -4,6 +4,7 @@
 #include <d3d12sdklayers.h>
 
 #include <algorithm>
+#include <cmath>
 #include <exception>
 #include <stdexcept>
 #include <vector>
@@ -196,6 +197,20 @@ void Renderer::render(const InputState& input)
     wait_for_current_frame_resources();
 
     scene_.update(input);
+    if (input.fog_animation_key && !was_fog_animation_key_down_)
+        fog_animation_enabled_ = !fog_animation_enabled_;
+    was_fog_animation_key_down_ = input.fog_animation_key;
+    if (input.reset_fog_animation)
+    {
+        fog_scroll_offset_ = 0.0;
+        fog_animation_enabled_ = false;
+    }
+    if (fog_animation_enabled_ && std::isfinite(input.delta_seconds) && input.delta_seconds > 0.0f)
+    {
+        constexpr double texture_tiles_per_second = 0.05;
+        fog_scroll_offset_ = std::fmod(
+            fog_scroll_offset_ + texture_tiles_per_second * input.delta_seconds, 1.0);
+    }
     bool density_changed = false;
     if (input.density_frequency_key && !was_density_frequency_key_down_)
     {
@@ -332,8 +347,9 @@ void Renderer::render(const InputState& input)
     density_srv.ptr += density_srv_index_ *
         device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     command_list_->SetGraphicsRootDescriptorTable(13, density_srv); // t5: 3D scalar density
-    const UINT density_slice_constants[]{density_slice_index_, density_texture_size, 0, 0};
-    command_list_->SetGraphicsRoot32BitConstants(14, 4, density_slice_constants, 0); // b5
+    const DensitySliceConstants density_slice_constants{
+        density_slice_index_, density_texture_size, static_cast<float>(fog_scroll_offset_)};
+    command_list_->SetGraphicsRoot32BitConstants(14, 4, &density_slice_constants, 0); // b5
     command_list_->SetGraphicsRoot32BitConstant(6, hdr_debug_enabled_ ? 1u : 0u, 0); // b2
     const float exposure_stops = scene_.exposure_stops();
     command_list_->SetGraphicsRoot32BitConstants(6, 1, &exposure_stops, 1); // b2, second value

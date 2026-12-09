@@ -6,11 +6,13 @@ Texture2D<float> camera_depth : register(t2);
 
 Texture3D<float> fog_density_texture : register(t5);
 SamplerState fog_density_sampler : register(s5); // Linear, clamp, mip0 only.
+SamplerState fog_animation_sampler : register(s6); // Linear, wrap, mip0 only.
 cbuffer DensitySliceSettings : register(b5)
 {
     uint density_slice_index;
     uint density_texture_depth;
-    uint2 density_slice_padding;
+    float fog_scroll_offset; // X displacement in texture tiles; M plays/pauses, L resets.
+    float density_slice_padding;
 };
 
 float4 density_slice_preview(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET
@@ -160,8 +162,10 @@ float integrate_fog_density(float3 local_origin, float3 local_direction,float en
         float sample_distance = enter_distance + (step + 0.5) * step_length;
         float3 local_position = local_origin + local_direction * sample_distance;
         float3 coordinates = (local_position - fog_bounds_min) / (fog_bounds_max - fog_bounds_min);
-        
-        float density = fog_density_texture.SampleLevel(fog_density_sampler, coordinates, 0.0);
+      //  fog_animation_sampler
+        coordinates = float3(coordinates.x - fog_scroll_offset, coordinates.y, coordinates.z);
+      //  float density = fog_density_texture.SampleLevel(fog_density_sampler, coordinates, 0.0);
+        float density = fog_density_texture.SampleLevel(fog_animation_sampler, coordinates, 0.0);
         density = shape_fog_density(density);
         density_accumulated += density * step_length;
     }

@@ -66,7 +66,7 @@ int main()
                 throw std::runtime_error("Higher frequency did not increase spatial variation for the fixed seed.");
             previous_change = change;
         }
-        for (float invalid : {0.0f, -1.0f, 9.0f, std::numeric_limits<float>::infinity(),
+        for (float invalid : {0.0f, -1.0f, 2.5f, 9.0f, std::numeric_limits<float>::infinity(),
                  std::numeric_limits<float>::quiet_NaN()})
         {
             bool rejected = false;
@@ -83,8 +83,11 @@ int main()
             std::size_t count = 0;
             for (std::size_t i = 0; i < first.size(); ++i)
             {
-                if ((i / stride) % size == size - 1) continue;
-                const float change = std::abs(first[i + stride] - first[i]);
+                // Include opposite-face neighbors: periodic noise must be as
+                // coherent across the join as inside the texture.
+                const auto neighbor = (i / stride) % size == size - 1
+                    ? i - (size - 1) * stride : i + stride;
+                const float change = std::abs(first[neighbor] - first[i]);
                 largest_neighbor_change = std::max(largest_neighbor_change, change);
                 total_change += change;
                 ++count;
