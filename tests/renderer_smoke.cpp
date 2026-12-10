@@ -320,7 +320,8 @@ int main()
                     {
                         // Integrate in camera-forward coordinates, independently
                         // of the shader's normalized world ray and local matrix.
-                        // The authored GLB has no rotation; local +Z is world -Z.
+                        // Density uses world axes with a 40-unit cubic tile;
+                        // box dimensions only determine the integration interval.
                         constexpr int samples = 64;
                         for (int sample = 0; sample < samples; ++sample)
                         {
@@ -329,9 +330,9 @@ int main()
                             const double wy = origin[1] + direction[1] * forward;
                             const double wz = origin[2] + direction[2] * forward;
                             const double raw_density = sample_density(
-                                (wx - lower[0]) / (upper[0] - lower[0]) - scroll_offset,
-                                (wy - lower[1]) / (upper[1] - lower[1]),
-                                (upper[2] - wz) / (upper[2] - lower[2]));
+                                wx / 40.0 - scroll_offset,
+                                wy / 40.0,
+                                wz / 40.0);
                             raw_mean_density += raw_density / samples;
                             // Threshold selects empty regions AFTER trilinear sampling.
                             // Piecewise reference: [0,.4] is empty; [.4,1] ramps to one.
@@ -726,6 +727,17 @@ int main()
         export_color("hdr-bright-output.ppm", bright_display);
         // Exercise the learner's exposure path with actual HDR source values.
         const auto exposure_shadow_depth = renderer.read_shadow_depth();
+        const auto expects_hdr_marker = [](const std::vector<float>& source,
+                                            const std::vector<std::uint8_t>& output, std::size_t pixel)
+        {
+            const float maximum = std::max({source[pixel], source[pixel + 1], source[pixel + 2]});
+            // CPU/GPU integration can straddle the strict >1 diagnostic cutoff.
+            // Within this narrow band accept either complete valid output branch;
+            // all channels are still checked by the caller. Else require the reference branch.
+            if (std::abs(maximum - 1.0f) <= 0.00001f)
+                return output[pixel] == 255 && output[pixel + 1] == 0 && output[pixel + 2] == 255;
+            return maximum > 1.0f;
+        };
         const auto verify_exposure = [&](float scale, bool gray, bool overlay,
                                          bool tone_mapped = false, bool encoded = false)
         {
@@ -734,8 +746,7 @@ int main()
                 throw std::runtime_error("Exposure output dimensions disagree.");
             for (std::size_t pixel = 0; pixel < output.size(); pixel += 4)
             {
-                const bool marked = overlay && std::max({bright_composed[pixel],
-                    bright_composed[pixel + 1], bright_composed[pixel + 2]}) > 1.0f;
+                const bool marked = overlay && expects_hdr_marker(bright_composed, output, pixel);
                 const float luminance = bright_composed[pixel] * 0.2126f +
                     bright_composed[pixel + 1] * 0.7152f + bright_composed[pixel + 2] * 0.0722f;
                 for (unsigned channel = 0; channel < 4; ++channel)
@@ -851,7 +862,7 @@ int main()
             std::size_t marked = 0;
             for (std::size_t pixel = 0; pixel < source.size(); pixel += 4)
             {
-                const bool above_range = std::max({source[pixel], source[pixel + 1], source[pixel + 2]}) > 1.0f;
+                const bool above_range = expects_hdr_marker(source, output, pixel);
                 if (above_range) ++marked;
                 for (unsigned channel = 0; channel < 4; ++channel)
                 {

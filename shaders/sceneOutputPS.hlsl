@@ -149,7 +149,7 @@ float shape_fog_density (float raw_density) //cut off trashhold value
 }
 
 
-float integrate_fog_density(float3 local_origin, float3 local_direction,float enter_distance, float exit_distance)
+float integrate_fog_density(float3 world_direction, float enter_distance, float exit_distance)
 {
     if (exit_distance <= enter_distance) return 0.0;
     
@@ -160,11 +160,12 @@ float integrate_fog_density(float3 local_origin, float3 local_direction,float en
     for (int step = 0; step < steps; step++)
     {
         float sample_distance = enter_distance + (step + 0.5) * step_length;
-        float3 local_position = local_origin + local_direction * sample_distance;
-        float3 coordinates = (local_position - fog_bounds_min) / (fog_bounds_max - fog_bounds_min);
-      //  fog_animation_sampler
-        coordinates = float3(coordinates.x - fog_scroll_offset, coordinates.y, coordinates.z);
-      //  float density = fog_density_texture.SampleLevel(fog_density_sampler, coordinates, 0.0);
+        
+         float tile_len = 40.0f;
+         float3 world_pos = camera_world_position + world_direction * sample_distance;
+         float3 coordinates = world_pos / tile_len;
+         coordinates = float3(coordinates.x - fog_scroll_offset, coordinates.y, coordinates.z);
+        
         float density = fog_density_texture.SampleLevel(fog_animation_sampler, coordinates, 0.0);
         density = shape_fog_density(density);
         density_accumulated += density * step_length;
@@ -202,8 +203,9 @@ float4 fog_interval_preview(float2 uv, float2 pixel_position)
     float reject_mul = exit_distance <= enter_distance ? 0 : 1;
  
     float distance_inside = (exit_distance - enter_distance) * reject_mul;
+    
   //  float transmittance = fog_transmittance(distance_inside);
-    float sampled_density = integrate_fog_density(local_origin, local_direction, enter_distance, exit_distance);
+    float sampled_density = integrate_fog_density(world_direction, enter_distance, exit_distance);
     float transmittance = fog_transmittance(sampled_density);
     return float4(transmittance, transmittance, transmittance, 1);
 }
