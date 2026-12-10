@@ -207,7 +207,10 @@ void Renderer::render(const InputState& input)
     }
     if (fog_animation_enabled_ && std::isfinite(input.delta_seconds) && input.delta_seconds > 0.0f)
     {
-        constexpr double texture_tiles_per_second = 0.05;
+       // constexpr double texture_tiles_per_second = 0.05;
+        constexpr float world_units_per_second = 2.0f;
+        constexpr float world_units_per_tile = fog_tile_length_world;
+        constexpr double texture_tiles_per_second = world_units_per_second / world_units_per_tile;
         fog_scroll_offset_ = std::fmod(
             fog_scroll_offset_ + texture_tiles_per_second * input.delta_seconds, 1.0);
     }

@@ -55,15 +55,19 @@ static_assert(sizeof(FogBoxConstants) == 80);
 static_assert(offsetof(FogBoxConstants, bounds_min) == 48);
 static_assert(offsetof(FogBoxConstants, bounds_max) == 64);
 
+// Shared by CPU animation and shader mapping; one full repeating density tile.
+inline constexpr float fog_tile_length_world = 40.0f;
+
 struct DensitySliceConstants
 {
     std::uint32_t slice_index;
     std::uint32_t texture_depth;
     float fog_scroll_offset;
-    float padding = 0;
+    float tile_length_world = fog_tile_length_world;
 };
 static_assert(sizeof(DensitySliceConstants) == 16);
 static_assert(offsetof(DensitySliceConstants, fog_scroll_offset) == 8);
+static_assert(offsetof(DensitySliceConstants, tile_length_world) == 12);
 
 struct DrawConstants
 {
