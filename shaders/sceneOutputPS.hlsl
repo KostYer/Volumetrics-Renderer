@@ -149,13 +149,31 @@ float shape_fog_density (float raw_density) //cut off trashhold value
 }
 
 
-float integrate_fog_density(float3 world_direction, float enter_distance, float exit_distance)
+struct FogIntegration
 {
-    if (exit_distance <= enter_distance) return 0.0;
+    float transmittance;
+    float3 added_light;
+};
+
+FogIntegration empty_fog()
+{
+    FogIntegration result;
+    result.transmittance = 1.0;
+    result.added_light = float3(0.0, 0.0, 0.0);
+    return result;
+}
+
+FogIntegration integrate_fog(float3 world_direction, float enter_distance, float exit_distance)
+{
+    FogIntegration result = empty_fog();
+    if (exit_distance <= enter_distance) return result;
+    const float3 source_color = float3(0.45, 0.55, 0.65); // Constant source, linear RGB.
     
     int steps = 64;
     float step_length = (exit_distance - enter_distance) / steps;
     
+    // 8.2 learner-owned: replace whole-ray density accumulation and its final
+    // conversion below with per-segment transmission and added-light updates.
     float density_accumulated = 0.0f;
     for (int step = 0; step < steps; step++)
     {
@@ -168,24 +186,33 @@ float integrate_fog_density(float3 world_direction, float enter_distance, float 
         
         float density = fog_density_texture.SampleLevel(fog_animation_sampler, coordinates, 0.0);
         density = shape_fog_density(density);
-        density_accumulated += density * step_length;
+        
+        float t = fog_transmittance(density * step_length);
+        
+        float3 local_added = source_color * (1 - t); //added fron this segment only
+        float3 contribution_at_camera = local_added * result.transmittance; //accumulated
+        /*total = C × [(1 - tA) + tA × (1 - tB)]
+              = C × [1 - tA + tA - tA × tB]
+              = C × (1 - tA × tB)*/
+        
+        result.transmittance *= t;
+        result.added_light += contribution_at_camera;
     }
    
-    return density_accumulated ;
+    return result;
 }
-    
    
 
-float4 fog_interval_preview(float2 uv, float2 pixel_position)
+FogIntegration fog_ray_result(float2 uv, float2 pixel_position)
 {
-    if (fog_box_present < 0.5) return fog_transmittance(-1.0f);
+    if (fog_box_present < 0.5) return empty_fog();
     
     float3 world_direction = camera_ray_direction(uv);
     float3 local_origin = mul(fog_world_to_local, float4(camera_world_position, 1.0));
     float3 local_direction = mul(fog_world_to_local, float4(world_direction, 0.0));
     float enter_distance, exit_distance;
     if (!intersect_fog_box(local_origin, local_direction, enter_distance, exit_distance))
-        return fog_transmittance(-1.0f);
+        return empty_fog();
     
     float depth = camera_depth.Load(int3(int2(pixel_position), 0));
     
@@ -200,13 +227,12 @@ float4 fog_interval_preview(float2 uv, float2 pixel_position)
         enter_distance = min(enter_distance, exit_distance); //edge case
     }
   
-    float reject_mul = exit_distance <= enter_distance ? 0 : 1;
- 
-    float distance_inside = (exit_distance - enter_distance) * reject_mul;
-    
-  //  float transmittance = fog_transmittance(distance_inside);
-    float sampled_density = integrate_fog_density(world_direction, enter_distance, exit_distance);
-    float transmittance = fog_transmittance(sampled_density);
+    return integrate_fog(world_direction, enter_distance, exit_distance);
+}
+
+float4 fog_interval_preview(float2 uv, float2 pixel_position)
+{
+    float transmittance = fog_ray_result(uv, pixel_position).transmittance;
     return float4(transmittance, transmittance, transmittance, 1);
 }
 
@@ -265,10 +291,8 @@ float4 apply_exposure(float4 color)
 
 float4 apply_fog(float4 color, float2 uv, float2 pixel_position)
 {
-    float3 fog_color = float3(0.45, 0.55, 0.65); // Linear RGB.
-    float transmittance = fog_interval_preview(uv, pixel_position).r;
-    
-    float3 result = color.rgb * transmittance + fog_color.rgb * (1 - transmittance);
+    FogIntegration fog = fog_ray_result(uv, pixel_position);
+    float3 result = color.rgb * fog.transmittance + fog.added_light;
     return float4(result,color.a);
 }
 

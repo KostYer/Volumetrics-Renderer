@@ -432,8 +432,17 @@ int main()
                 throw std::runtime_error("Resuming fog changed phase at zero elapsed time.");
             elapsed.delta_seconds = 18.0f;
             renderer.render(elapsed); // 20 running seconds in total: one full tile.
-            if (renderer.read_presented_color() != outside)
-                throw std::runtime_error("A complete fog animation cycle did not restore the initial field.");
+            const auto after_full_cycle = renderer.read_presented_color();
+            // A float-derived rate can leave a tiny phase remainder after a cycle.
+            // Permit one display-code rounding step, as in the fog image reference.
+            int cycle_max_difference = 0;
+            for (std::size_t channel = 0; channel < outside.size(); ++channel)
+                cycle_max_difference = std::max(cycle_max_difference,
+                    std::abs(int(after_full_cycle[channel]) - int(outside[channel])));
+            if (cycle_max_difference > 1)
+                throw std::runtime_error("A complete fog animation cycle did not restore the initial field; max byte difference=" +
+                    std::to_string(cycle_max_difference));
+            std::cout << "Fog full-cycle max display-byte difference: " << cycle_max_difference << '\n';
             vr::InputState raw_slice;
             raw_slice.density_slice_key = true;
             raw_slice.delta_seconds = 1.0f;
