@@ -150,7 +150,7 @@ void Renderer::create_lit_mesh_pipeline()
     normal_sampler_range.BaseShaderRegister = 4;
     D3D12_DESCRIPTOR_RANGE density_range = srv_range;
     density_range.BaseShaderRegister = 5;
-    D3D12_ROOT_PARAMETER root_parameters[15]{};
+    D3D12_ROOT_PARAMETER root_parameters[16]{};
     root_parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     root_parameters[0].Descriptor.ShaderRegister = 0;
     root_parameters[0].Descriptor.RegisterSpace = 0;
@@ -192,7 +192,10 @@ void Renderer::create_lit_mesh_pipeline()
     root_parameters[13].DescriptorTable.pDescriptorRanges = &density_range;
     root_parameters[14] = root_parameters[6];
     root_parameters[14].Constants.ShaderRegister = 5;
-    // Total root cost is 61 DWORDs, within the D3D12 limit of 64.
+    root_parameters[15] = root_parameters[6];
+    root_parameters[15].Constants.ShaderRegister = 6;
+    root_parameters[15].Constants.Num32BitValues = 2;
+    // Total root cost is 63 DWORDs, within the D3D12 limit of 64.
 
     D3D12_STATIC_SAMPLER_DESC sampler_desc{};
     sampler_desc.Filter = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;

@@ -27,6 +27,9 @@ struct InputState
     bool density_octaves_key = false;
     bool fog_animation_key = false;
     bool reset_fog_animation = false;
+    bool fog_extinction_down = false, fog_extinction_up = false;
+    bool fog_scattering_down = false, fog_scattering_up = false;
+    bool reset_fog_optics = false;
     bool density_slice_previous = false, density_slice_next = false;
     bool exposure_down = false, exposure_up = false, reset_exposure = false;
     bool tone_mapping_key = false;

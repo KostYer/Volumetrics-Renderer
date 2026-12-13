@@ -225,11 +225,24 @@ int main()
             return static_cast<float>(x <= 0.0031308 ? 12.92 * x
                 : 1.055 * std::pow(x, 1.0 / 2.4) - 0.055);
         };
-        const auto compose_reference = [](const std::vector<float>& source,
-                                          const std::vector<double>& transmission)
+        const auto fog_source_reference = [](double directional_intensity = 1.0,
+                                             double scattering_albedo = 0.9)
+        {
+            const vr::DirectionalLight light;
+            // Use the learner's 3.14 approximation for pi; independently
+            // integrated transmission still determines the segment weighting.
+            const double scattering_weight = directional_intensity * scattering_albedo /
+                (4.0 * 3.14);
+            return std::array<double, 3>{light.color[0] * scattering_weight,
+                light.color[1] * scattering_weight, light.color[2] * scattering_weight};
+        };
+        const auto compose_reference = [&](const std::vector<float>& source,
+                                          const std::vector<double>& transmission,
+                                          double directional_intensity = 1.0,
+                                          double scattering_albedo = 0.9)
         {
             auto composed = source;
-            constexpr double fog_rgb[] = {0.45, 0.55, 0.65};
+            const auto fog_rgb = fog_source_reference(directional_intensity, scattering_albedo);
             for (std::size_t pixel = 0; pixel < transmission.size(); ++pixel)
                 for (std::size_t channel = 0; channel < 3; ++channel)
                     composed[pixel * 4 + channel] = static_cast<float>(
@@ -408,6 +421,103 @@ int main()
             renderer.render(fog_toggle);
             if (renderer.read_presented_color() != outside)
                 throw std::runtime_error("Held I repeatedly toggled fog preview.");
+            // Extinction changes transport, without changing stored density or scene targets.
+            vr::InputState optics;
+            optics.fog_extinction_down = true;
+            optics.delta_seconds = 10.0f; // Clamp at zero, including an oversized time step.
+            renderer.render(optics);
+            const auto no_extinction = renderer.read_presented_color();
+            if (std::any_of(no_extinction.begin(), no_extinction.end(),
+                [](std::uint8_t value) { return value != 255; }))
+                throw std::runtime_error("Zero extinction did not give full transmission.");
+            optics = {};
+            optics.reset_fog_optics = true;
+            renderer.render(optics);
+            optics = {};
+            optics.fog_extinction_up = true;
+            optics.delta_seconds = 1.0f; // Default0.08 ->0.16: T becomes T squared.
+            renderer.render(optics);
+            const auto doubled_extinction = renderer.read_presented_color();
+            for (std::size_t pixel = 0; pixel < startup_transmittance.size(); ++pixel)
+            {
+                const long expected = std::lround(startup_transmittance[pixel] *
+                    startup_transmittance[pixel] * 255.0);
+                for (std::size_t channel = 0; channel < 3; ++channel)
+                    if (std::abs(long(doubled_extinction[pixel * 4 + channel]) - expected) > 1)
+                        throw std::runtime_error("Doubling extinction did not square transmission.");
+            }
+            optics = {};
+            optics.reset_fog_optics = true;
+            renderer.render(optics);
+            if (renderer.read_presented_color() != outside ||
+                renderer.read_scene_color() != initial_color ||
+                renderer.read_camera_depth() != initial_camera_depth ||
+                renderer.read_density_volume() != density_values)
+                throw std::runtime_error("Fog optics reset failed or controls modified source data.");
+            // Compare fog output against independent CPU transmission and the
+            // current pre-fog HDR target: light controls also change surface lighting.
+            // Enter and leave with I enabled, preserving the rest of this fixture.
+            const auto check_scattering = [&](const std::vector<double>& transmission,
+                                              double intensity, double albedo)
+            {
+                const auto source = renderer.read_scene_color();
+                const auto composed = compose_reference(source, transmission, intensity, albedo);
+                renderer.render({});
+                renderer.render(fog_toggle);
+                const auto output = renderer.read_presented_color();
+                for (std::size_t channel = 0; channel < output.size(); ++channel)
+                {
+                    const float linear = composed[channel];
+                    const float expected = channel % 4 == 3 ? linear
+                        : encode_srgb(linear / (1.0f + linear));
+                    if (std::abs(int(output[channel]) - unorm_byte(expected)) > 1)
+                        throw std::runtime_error("Directional fog scattering mismatch: intensity=" +
+                            std::to_string(intensity) + " albedo=" + std::to_string(albedo) +
+                            " channel=" + std::to_string(channel));
+                }
+                if (renderer.read_scene_color() != source ||
+                    renderer.read_camera_depth() != initial_camera_depth)
+                    throw std::runtime_error("Scattering output changed source HDR/depth targets.");
+                renderer.render({});
+                renderer.render(fog_toggle);
+            };
+            for (double albedo : {0.0, 0.45, 1.0})
+            {
+                renderer.render(optics); // Reset to extinction0.08/albedo0.9.
+                vr::InputState scattering;
+                scattering.fog_scattering_down = albedo < 0.9;
+                scattering.fog_scattering_up = albedo > 0.9;
+                scattering.delta_seconds = albedo == 0.45 ? 0.9f : 2.0f;
+                renderer.render(scattering);
+                if (renderer.read_presented_color() != outside || renderer.read_scene_color() != initial_color)
+                    throw std::runtime_error("Albedo changed transmission or pre-fog surface lighting.");
+                check_scattering(startup_transmittance, 1.0, albedo);
+            }
+            renderer.render(optics);
+            for (double intensity : {0.0, 4.0})
+            {
+                vr::InputState light;
+                light.light_dimmer = intensity == 0.0;
+                light.light_brighter = intensity == 4.0;
+                light.delta_seconds = 10.0f;
+                renderer.render(light);
+                if (renderer.read_presented_color() != outside)
+                    throw std::runtime_error("Directional intensity changed fog transmission.");
+                check_scattering(startup_transmittance, intensity, 0.9);
+            }
+            vr::InputState reset_scattering;
+            reset_scattering.reset_light = reset_scattering.reset_fog_optics = true;
+            renderer.render(reset_scattering);
+            vr::InputState transparent;
+            transparent.fog_extinction_down = true;
+            transparent.delta_seconds = 10.0f;
+            renderer.render(transparent);
+            check_scattering(std::vector<double>(startup_transmittance.size(), 1.0), 1.0, 0.9);
+            renderer.render(reset_scattering);
+            if (renderer.read_presented_color() != outside ||
+                renderer.read_scene_color() != initial_color ||
+                renderer.read_density_volume() != density_values)
+                throw std::runtime_error("Scattering checks did not restore source data and default transmission.");
             // Same two seconds split across frames: holding M must keep playing.
             vr::InputState animate;
             animate.fog_animation_key = true;
@@ -710,7 +820,7 @@ int main()
         brighter.light_brighter = true;
         for (int frame = 0; frame < 31; ++frame) renderer.render(brighter);
         const auto bright_color = renderer.read_scene_color();
-        const auto bright_composed = compose_reference(bright_color, startup_transmittance);
+        const auto bright_composed = compose_reference(bright_color, startup_transmittance, 4.0);
         const auto bright_display = renderer.read_presented_color();
         verify_copy(bright_composed, bright_display);
         std::size_t over_range = 0, brightest_channel = 0;
@@ -899,7 +1009,7 @@ int main()
         dimmer.light_dimmer = true;
         for (int frame = 0; frame < 41; ++frame) renderer.render(dimmer);
         const auto dim_marked = verify_hdr_overlay(
-            compose_reference(renderer.read_scene_color(), startup_transmittance), renderer.read_presented_color());
+            compose_reference(renderer.read_scene_color(), startup_transmittance, 0.0), renderer.read_presented_color());
         if (dim_marked >= bright_marked)
             throw std::runtime_error("Reducing directional intensity did not reduce HDR highlight coverage.");
         for (int frame = 0; frame < 41; ++frame) renderer.render(brighter);
@@ -1029,6 +1139,9 @@ int main()
         renderer.render({});
         renderer.render(toggle); // Disable after sampling the replacement scene texture.
         for (int frame = 0; frame < 4; ++frame) renderer.render({});
+        vr::InputState resized_light;
+        resized_light.reset_light = true; // Known intensity1 after earlier light-control stress.
+        renderer.render(resized_light);
         const auto resized_source = renderer.read_scene_color();
         const auto resized_output = renderer.read_presented_color();
         vr::InputState resized_fog_preview;
@@ -1037,7 +1150,7 @@ int main()
         const auto resized_transmission = renderer.read_presented_color();
         // At this arbitrary moved/rotated pose, check consistency with the fog
         // diagnostic, accounting for its half-byte quantization interval.
-        constexpr float resized_fog_rgb[] = {0.45f, 0.55f, 0.65f};
+        const auto resized_fog_rgb = fog_source_reference();
         for (std::size_t channel = 0; channel < resized_output.size(); ++channel)
         {
             const auto component = channel % 4;
@@ -1047,9 +1160,10 @@ int main()
                 const float transmission = resized_transmission[channel - component] / 255.0f;
                 const float t_low = std::max(0.0f, transmission - 0.5f / 255.0f);
                 const float t_high = std::min(1.0f, transmission + 0.5f / 255.0f);
-                const float difference = resized_source[channel] - resized_fog_rgb[component];
-                lower = resized_fog_rgb[component] + difference * t_low;
-                upper = resized_fog_rgb[component] + difference * t_high;
+                const float fog_source = static_cast<float>(resized_fog_rgb[component]);
+                const float difference = resized_source[channel] - fog_source;
+                lower = fog_source + difference * t_low;
+                upper = fog_source + difference * t_high;
                 if (lower > upper) std::swap(lower, upper);
             }
             if (resized_output[channel] < unorm_byte(lower) - 1 ||

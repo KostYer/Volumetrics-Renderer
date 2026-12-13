@@ -197,6 +197,20 @@ void Renderer::render(const InputState& input)
     wait_for_current_frame_resources();
 
     scene_.update(input);
+    if (std::isfinite(input.delta_seconds) && input.delta_seconds > 0.0f)
+    {
+        const float extinction_change = static_cast<float>(input.fog_extinction_up)
+            - static_cast<float>(input.fog_extinction_down);
+        const float scattering_change = static_cast<float>(input.fog_scattering_up)
+            - static_cast<float>(input.fog_scattering_down);
+        fog_optics_.extinction_per_world_unit = std::clamp(
+            fog_optics_.extinction_per_world_unit + extinction_change * 0.08f * input.delta_seconds,
+            0.0f, 0.4f);
+        fog_optics_.scattering_albedo = std::clamp(
+            fog_optics_.scattering_albedo + scattering_change * 0.5f * input.delta_seconds,
+            0.0f, 1.0f);
+    }
+    if (input.reset_fog_optics) fog_optics_ = {};
     if (input.fog_animation_key && !was_fog_animation_key_down_)
         fog_animation_enabled_ = !fog_animation_enabled_;
     was_fog_animation_key_down_ = input.fog_animation_key;
@@ -353,6 +367,7 @@ void Renderer::render(const InputState& input)
     const DensitySliceConstants density_slice_constants{
         density_slice_index_, density_texture_size, static_cast<float>(fog_scroll_offset_)};
     command_list_->SetGraphicsRoot32BitConstants(14, 4, &density_slice_constants, 0); // b5
+    command_list_->SetGraphicsRoot32BitConstants(15, 2, &fog_optics_, 0); // b6
     command_list_->SetGraphicsRoot32BitConstant(6, hdr_debug_enabled_ ? 1u : 0u, 0); // b2
     const float exposure_stops = scene_.exposure_stops();
     command_list_->SetGraphicsRoot32BitConstants(6, 1, &exposure_stops, 1); // b2, second value

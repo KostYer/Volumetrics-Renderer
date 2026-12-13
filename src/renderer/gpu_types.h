@@ -58,6 +58,14 @@ static_assert(offsetof(FogBoxConstants, bounds_max) == 64);
 // Shared by CPU animation and shader mapping; one full repeating density tile.
 inline constexpr float fog_tile_length_world = 40.0f;
 
+struct FogOpticsConstants
+{
+    float extinction_per_world_unit = 0.08f; // At density1: absorption + out-scattering.
+    float scattering_albedo = 0.9f; // Scattering / extinction; the rest is absorption.
+};
+static_assert(sizeof(FogOpticsConstants) == 8);
+static_assert(offsetof(FogOpticsConstants, scattering_albedo) == 4);
+
 struct DensitySliceConstants
 {
     std::uint32_t slice_index;

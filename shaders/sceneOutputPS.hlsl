@@ -7,6 +7,20 @@ Texture2D<float> camera_depth : register(t2);
 Texture3D<float> fog_density_texture : register(t5);
 SamplerState fog_density_sampler : register(s5); // Linear, clamp, mip0 only.
 SamplerState fog_animation_sampler : register(s6); // Linear, wrap, mip0 only.
+
+// Reuse the surface pass's frame buffer: direct_light is row6 (byte96) in b1.
+// RGB is linear light color; A is the existing relative intensity (Page Up/Down).
+cbuffer FogSceneLight : register(b1)
+{
+    float4 fog_directional_light : packoffset(c6);
+};
+
+cbuffer FogOpticsSettings : register(b6)
+{
+    float fog_extinction_per_world_unit; // F1/F2, 0..0.4, default0.08 at density1.
+    float fog_scattering_albedo; // F3/F4, 0..1, default0.9; F5 resets both.
+};
+
 cbuffer DensitySliceSettings : register(b5)
 {
     uint density_slice_index;
@@ -135,7 +149,7 @@ float fog_transmittance(float distance_inside)
  
     if (distance_inside < 0) return transmittance;
     
-    float extinction_per_world_unit = 0.08;
+    float extinction_per_world_unit = fog_extinction_per_world_unit;
   
     transmittance = exp(-extinction_per_world_unit * distance_inside);
     return transmittance;
@@ -163,18 +177,22 @@ FogIntegration empty_fog()
     return result;
 }
 
+float phase_function()
+{
+    return 1.0f/(4.0f * 3.14f);
+}
+
 FogIntegration integrate_fog(float3 world_direction, float enter_distance, float exit_distance)
 {
     FogIntegration result = empty_fog();
     if (exit_distance <= enter_distance) return result;
-    const float3 source_color = float3(0.45, 0.55, 0.65); // Constant source, linear RGB.
+  
+    float3 incident_light = fog_directional_light.rgb * fog_directional_light.a;
+    const float3 source_color = incident_light * phase_function() * fog_scattering_albedo;
     
     int steps = 64;
     float step_length = (exit_distance - enter_distance) / steps;
     
-    // 8.2 learner-owned: replace whole-ray density accumulation and its final
-    // conversion below with per-segment transmission and added-light updates.
-    float density_accumulated = 0.0f;
     for (int step = 0; step < steps; step++)
     {
         float sample_distance = enter_distance + (step + 0.5) * step_length;

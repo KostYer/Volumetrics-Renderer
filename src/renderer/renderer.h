@@ -48,6 +48,7 @@ private:
     double fog_scroll_offset_ = 0.0; // Normalized texture displacement, modulo one tile.
     bool fog_animation_enabled_ = false;
     bool was_fog_animation_key_down_ = false;
+    FogOpticsConstants fog_optics_{};
     bool density_slice_preview_enabled_ = false;
     bool was_density_slice_key_down_ = false;
     bool was_density_slice_previous_down_ = false;
