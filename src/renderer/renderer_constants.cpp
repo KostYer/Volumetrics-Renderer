@@ -58,6 +58,8 @@ FrameShaderConstants Renderer::make_frame_shader_constants(const CameraFrame& fr
     constants.ambient_light[3] = 0.0f;
     std::memcpy(constants.direct_light, light.color, sizeof(light.color));
     constants.direct_light[3] = light.intensity;
+    std::memcpy(constants.fog_direct_light, light.color, sizeof(light.color));
+    constants.fog_direct_light[3] = light.intensity * fog_light_multiplier_;
     std::memcpy(constants.camera_position_world, frame.camera.position, sizeof(frame.camera.position));
     constants.camera_position_world[3] = 1.0f;
     const PointLight& point = scene_.point_light();

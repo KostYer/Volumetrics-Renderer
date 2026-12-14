@@ -194,8 +194,8 @@ void Renderer::create_lit_mesh_pipeline()
     root_parameters[14].Constants.ShaderRegister = 5;
     root_parameters[15] = root_parameters[6];
     root_parameters[15].Constants.ShaderRegister = 6;
-    root_parameters[15].Constants.Num32BitValues = 2;
-    // Total root cost is 63 DWORDs, within the D3D12 limit of 64.
+    root_parameters[15].Constants.Num32BitValues = 3;
+    // Total root cost is 64 DWORDs, exactly the D3D12 limit.
 
     D3D12_STATIC_SAMPLER_DESC sampler_desc{};
     sampler_desc.Filter = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;

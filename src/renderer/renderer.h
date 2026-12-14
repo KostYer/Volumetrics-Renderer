@@ -49,6 +49,7 @@ private:
     bool fog_animation_enabled_ = false;
     bool was_fog_animation_key_down_ = false;
     FogOpticsConstants fog_optics_{};
+    float fog_light_multiplier_ = default_fog_light_multiplier;
     bool density_slice_preview_enabled_ = false;
     bool was_density_slice_key_down_ = false;
     bool was_density_slice_previous_down_ = false;

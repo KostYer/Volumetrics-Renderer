@@ -226,23 +226,25 @@ int main()
                 : 1.055 * std::pow(x, 1.0 / 2.4) - 0.055);
         };
         const auto fog_source_reference = [](double directional_intensity = 1.0,
-                                             double scattering_albedo = 0.9)
+                                             double scattering_albedo = 0.9,
+                                             double fog_light_multiplier = 12.0)
         {
             const vr::DirectionalLight light;
-            // Use the learner's 3.14 approximation for pi; independently
+            // Use the learner's 3.1416 approximation for pi; independently
             // integrated transmission still determines the segment weighting.
-            const double scattering_weight = directional_intensity * scattering_albedo /
-                (4.0 * 3.14);
+            const double scattering_weight = directional_intensity * fog_light_multiplier * scattering_albedo /
+                (4.0 * 3.1416);
             return std::array<double, 3>{light.color[0] * scattering_weight,
                 light.color[1] * scattering_weight, light.color[2] * scattering_weight};
         };
         const auto compose_reference = [&](const std::vector<float>& source,
                                           const std::vector<double>& transmission,
                                           double directional_intensity = 1.0,
-                                          double scattering_albedo = 0.9)
+                                          double scattering_albedo = 0.9,
+                                          double fog_light_multiplier = 12.0)
         {
             auto composed = source;
-            const auto fog_rgb = fog_source_reference(directional_intensity, scattering_albedo);
+            const auto fog_rgb = fog_source_reference(directional_intensity, scattering_albedo, fog_light_multiplier);
             for (std::size_t pixel = 0; pixel < transmission.size(); ++pixel)
                 for (std::size_t channel = 0; channel < 3; ++channel)
                     composed[pixel * 4 + channel] = static_cast<float>(
@@ -274,6 +276,15 @@ int main()
             GetClientRect(window, &client);
             const std::size_t width = client.right - client.left;
             const std::size_t height = client.bottom - client.top;
+            const auto export_fog_comparison = [&](const char* path,
+                                                    const std::vector<std::uint8_t>& pixels)
+            {
+                std::ofstream image(path, std::ios::binary);
+                image << "P6\n" << width << ' ' << height << "\n255\n";
+                for (std::size_t pixel = 0; pixel < pixels.size(); pixel += 4)
+                    image.write(reinterpret_cast<const char*>(pixels.data() + pixel), 3);
+            };
+            export_fog_comparison("fog-default.ppm", initial_encoded_display);
             // Independent forward-axis reference for the authored axis-aligned box.
             // Intersect unnormalized (-screenX, screenY, -1) rays in world space,
             // clip in camera-forward units, then convert the surviving length to metres.
@@ -430,6 +441,24 @@ int main()
             if (std::any_of(no_extinction.begin(), no_extinction.end(),
                 [](std::uint8_t value) { return value != 255; }))
                 throw std::runtime_error("Zero extinction did not give full transmission.");
+            // Save matching default-display views for appearance diagnosis.
+            // Zero extinction removes both fog attenuation and added light.
+            renderer.render(fog_toggle);
+            const auto disabled_fog_display = renderer.read_presented_color();
+            export_fog_comparison("fog-disabled.ppm", disabled_fog_display);
+            // Visible haze must survive the default illumination calibration.
+            // Use clear background rays with substantial measured fog so opaque
+            // surface lighting cannot satisfy this contrast check by itself.
+            std::size_t visible_haze_pixels = 0;
+            for (std::size_t pixel = 0; pixel < startup_transmittance.size(); ++pixel)
+                if (initial_camera_depth[pixel] == 1.0f && startup_transmittance[pixel] < 0.8 &&
+                    int(initial_encoded_display[pixel * 4]) >= int(disabled_fog_display[pixel * 4]) + 16)
+                    ++visible_haze_pixels;
+            if (visible_haze_pixels < 100)
+                throw std::runtime_error("Default fog illumination has lost visible contrast against the background.");
+            std::cout << "Default haze contrast: " << visible_haze_pixels << " background pixels above16 display codes.\n";
+            renderer.render({});
+            renderer.render(fog_toggle);
             optics = {};
             optics.reset_fog_optics = true;
             renderer.render(optics);
@@ -457,14 +486,50 @@ int main()
             // Compare fog output against independent CPU transmission and the
             // current pre-fog HDR target: light controls also change surface lighting.
             // Enter and leave with I enabled, preserving the rest of this fixture.
+            if (!defaults.directional_light_angles)
+                throw std::runtime_error("Phase fixture requires authored light angles.");
+            const double radians_per_degree = std::acos(-1.0) / 180.0;
+            const double light_yaw = (*defaults.directional_light_angles)[0] * radians_per_degree;
+            const double light_elevation = (*defaults.directional_light_angles)[1] * radians_per_degree;
+            std::array<double, 3> phase_light_direction{
+                std::cos(light_elevation) * std::sin(light_yaw), std::sin(light_elevation),
+                std::cos(light_elevation) * std::cos(light_yaw)};
             const auto check_scattering = [&](const std::vector<double>& transmission,
-                                              double intensity, double albedo)
+                                              double intensity, double albedo, double g = 0.0,
+                                              double fog_light_multiplier = 12.0)
             {
                 const auto source = renderer.read_scene_color();
-                const auto composed = compose_reference(source, transmission, intensity, albedo);
+                auto composed = compose_reference(source, transmission, intensity, albedo, fog_light_multiplier);
+                if (g != 0.0)
+                {
+                    const auto isotropic_source = fog_source_reference(intensity, albedo, fog_light_multiplier);
+                    const double half_height = std::tan(25.0 * radians_per_degree);
+                    const double half_width = half_height * width / height;
+                    for (std::size_t y = 0; y < height; ++y)
+                    for (std::size_t x = 0; x < width; ++x)
+                    {
+                        const double ray_x = -(2.0 * (x + 0.5) / width - 1.0) * half_width;
+                        const double ray_y = (1.0 - 2.0 * (y + 0.5) / height) * half_height;
+                        const double ray_length = std::sqrt(ray_x * ray_x + ray_y * ray_y + 1.0);
+                        // Independently use toward-source dot camera-to-sample;
+                        // both sign inversions in actual travel directions cancel.
+                        const double cosine = std::clamp((phase_light_direction[0] * ray_x +
+                            phase_light_direction[1] * ray_y - phase_light_direction[2]) / ray_length,
+                            -1.0, 1.0);
+                        const double angular_ratio = (1.0 - g * g) *
+                            std::pow(1.0 + g * g - 2.0 * g * cosine, -1.5);
+                        const auto pixel = y * width + x;
+                        for (std::size_t channel = 0; channel < 3; ++channel)
+                            composed[pixel * 4 + channel] = static_cast<float>(
+                                source[pixel * 4 + channel] * transmission[pixel] +
+                                isotropic_source[channel] * angular_ratio * (1.0 - transmission[pixel]));
+                    }
+                }
                 renderer.render({});
                 renderer.render(fog_toggle);
                 const auto output = renderer.read_presented_color();
+                if (intensity == 1.0 && albedo == 0.0 && g == 0.0)
+                    export_fog_comparison("fog-extinction-only.ppm", output);
                 for (std::size_t channel = 0; channel < output.size(); ++channel)
                 {
                     const float linear = composed[channel];
@@ -473,6 +538,7 @@ int main()
                     if (std::abs(int(output[channel]) - unorm_byte(expected)) > 1)
                         throw std::runtime_error("Directional fog scattering mismatch: intensity=" +
                             std::to_string(intensity) + " albedo=" + std::to_string(albedo) +
+                            " g=" + std::to_string(g) +
                             " channel=" + std::to_string(channel));
                 }
                 if (renderer.read_scene_color() != source ||
@@ -492,6 +558,19 @@ int main()
                 if (renderer.read_presented_color() != outside || renderer.read_scene_color() != initial_color)
                     throw std::runtime_error("Albedo changed transmission or pre-fog surface lighting.");
                 check_scattering(startup_transmittance, 1.0, albedo);
+            }
+            renderer.render(optics);
+            for (double multiplier : {0.0, 6.0, 48.0})
+            {
+                renderer.render(optics);
+                vr::InputState fog_light;
+                fog_light.fog_light_down = multiplier < 12.0;
+                fog_light.fog_light_up = multiplier > 12.0;
+                fog_light.delta_seconds = multiplier == 6.0 ? 0.5f : 10.0f;
+                renderer.render(fog_light);
+                if (renderer.read_presented_color() != outside || renderer.read_scene_color() != initial_color)
+                    throw std::runtime_error("Fog light multiplier changed transmission or surface lighting.");
+                check_scattering(startup_transmittance, 1.0, 0.9, 0.0, multiplier);
             }
             renderer.render(optics);
             for (double intensity : {0.0, 4.0})
@@ -518,6 +597,73 @@ int main()
                 renderer.read_scene_color() != initial_color ||
                 renderer.read_density_volume() != density_values)
                 throw std::runtime_error("Scattering checks did not restore source data and default transmission.");
+            // Nonzero g must affect only angular scattering. Exercise the full
+            // authored XYZ light direction, then opposing axial directions so
+            // both forward and backward peaks enter the camera's field of view.
+            vr::InputState phase;
+            phase.fog_phase_up = true;
+            phase.delta_seconds = 1.0f; // g0 ->0.5.
+            renderer.render(phase);
+            if (renderer.read_presented_color() != outside || renderer.read_scene_color() != initial_color)
+                throw std::runtime_error("Phase changed transmission or pre-fog surface lighting.");
+            check_scattering(startup_transmittance, 1.0, 0.9, 0.5);
+            renderer.render(reset_scattering);
+            // Rotate the authored toward-light direction to world +Z.
+            vr::InputState align_light;
+            align_light.light_left = (*defaults.directional_light_angles)[0] > 0.0f;
+            align_light.light_right = (*defaults.directional_light_angles)[0] < 0.0f;
+            align_light.delta_seconds = std::abs((*defaults.directional_light_angles)[0]) / 60.0f;
+            renderer.render(align_light);
+            align_light = {};
+            align_light.light_down = (*defaults.directional_light_angles)[1] > 0.0f;
+            align_light.light_up = (*defaults.directional_light_angles)[1] < 0.0f;
+            align_light.delta_seconds = std::abs((*defaults.directional_light_angles)[1]) / 60.0f;
+            renderer.render(align_light);
+            for (double toward_light_z : {1.0, -1.0})
+            {
+                phase_light_direction = {0.0, 0.0, toward_light_z};
+                const auto surface_before_phase = renderer.read_scene_color();
+                for (double g : {0.5, -0.5, 0.8, -0.8})
+                {
+                    renderer.render(optics); // F5: preserve the rotated light, reset g.
+                    phase = {};
+                    phase.fog_phase_up = g > 0.0;
+                    phase.fog_phase_down = g < 0.0;
+                    phase.delta_seconds = std::abs(g) == 0.8 ? 10.0f : 1.0f;
+                    renderer.render(phase); // Oversized steps also test both control clamps.
+                    if (renderer.read_presented_color() != outside ||
+                        renderer.read_scene_color() != surface_before_phase)
+                        throw std::runtime_error("Phase controls changed transmission or scene lighting.");
+                    check_scattering(startup_transmittance, 1.0, 0.9, g);
+                }
+                // Reset must override simultaneously held adjustments.
+                phase.reset_fog_optics = true;
+                renderer.render(phase);
+                check_scattering(startup_transmittance, 1.0, 0.9);
+                // At nonzero g, a disabled light still supplies no fog light.
+                phase = {};
+                phase.fog_phase_up = phase.light_dimmer = true;
+                phase.delta_seconds = 1.0f;
+                renderer.render(phase);
+                check_scattering(startup_transmittance, 0.0, 0.9, 0.5);
+                phase = {};
+                phase.light_brighter = true;
+                phase.delta_seconds = 1.0f;
+                renderer.render(phase);
+                renderer.render(optics);
+                if (toward_light_z == 1.0)
+                {
+                    vr::InputState reverse_light;
+                    reverse_light.light_right = true;
+                    reverse_light.delta_seconds = 3.0f; // 180 degrees: +Z ->-Z.
+                    renderer.render(reverse_light);
+                }
+            }
+            renderer.render(reset_scattering);
+            if (renderer.read_presented_color() != outside ||
+                renderer.read_scene_color() != initial_color ||
+                renderer.read_density_volume() != density_values)
+                throw std::runtime_error("Phase checks failed to restore defaults or changed source data.");
             // Same two seconds split across frames: holding M must keep playing.
             vr::InputState animate;
             animate.fog_animation_key = true;
@@ -850,10 +996,12 @@ int main()
                                             const std::vector<std::uint8_t>& output, std::size_t pixel)
         {
             const float maximum = std::max({source[pixel], source[pixel + 1], source[pixel + 2]});
-            // CPU/GPU integration can straddle the strict >1 diagnostic cutoff.
-            // Within this narrow band accept either complete valid output branch;
-            // all channels are still checked by the caller. Else require the reference branch.
-            if (std::abs(maximum - 1.0f) <= 0.00001f)
+            // CPU/GPU filtering/integration is not bit-exact at the strict >1 cutoff.
+            // Allow half one 8-bit linear code around it; within that band accept
+            // either complete valid branch, still checking every output channel.
+            // Else require the reference branch. Stronger fog lighting amplifies
+            // small transmission differences (observed CPU0.999886, GPU marked).
+            if (std::abs(maximum - 1.0f) <= 0.5f / 255.0f)
                 return output[pixel] == 255 && output[pixel + 1] == 0 && output[pixel + 2] == 255;
             return maximum > 1.0f;
         };
@@ -884,6 +1032,8 @@ int main()
                             " gray=" + std::to_string(gray) + " overlay=" + std::to_string(overlay) +
                             " tone_mapped=" + std::to_string(tone_mapped) +
                             " encoded=" + std::to_string(encoded) +
+                            " composed_max=" + std::to_string(std::max({bright_composed[pixel],
+                                bright_composed[pixel + 1], bright_composed[pixel + 2]})) +
                             " expected=" + std::to_string(unorm_byte(expected)) +
                             " actual=" + std::to_string(output[pixel + channel]));
                 }

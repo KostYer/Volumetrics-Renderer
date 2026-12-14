@@ -58,13 +58,19 @@ static_assert(offsetof(FogBoxConstants, bounds_max) == 64);
 // Shared by CPU animation and shader mapping; one full repeating density tile.
 inline constexpr float fog_tile_length_world = 40.0f;
 
+// Artistic conversion from the non-PBR surface light's relative units to fog illumination.
+// Keep the normalized phase function intact; tune incident light instead.
+inline constexpr float default_fog_light_multiplier = 12.0f;
+
 struct FogOpticsConstants
 {
     float extinction_per_world_unit = 0.08f; // At density1: absorption + out-scattering.
     float scattering_albedo = 0.9f; // Scattering / extinction; the rest is absorption.
+    float phase_g = 0.0f; // -0.8..0.8: backward / isotropic / forward scattering.
 };
-static_assert(sizeof(FogOpticsConstants) == 8);
+static_assert(sizeof(FogOpticsConstants) == 12);
 static_assert(offsetof(FogOpticsConstants, scattering_albedo) == 4);
+static_assert(offsetof(FogOpticsConstants, phase_g) == 8);
 
 struct DensitySliceConstants
 {
@@ -105,6 +111,7 @@ struct FrameShaderConstants
     float spot_light[4];
     float spot_cone[4];
     float light_view_projection[4][4];
+    float fog_direct_light[4]; // RGB = directional color, A = intensity * fog light multiplier.
 };
 
 static_assert(std::is_standard_layout_v<FrameShaderConstants>);
@@ -116,7 +123,8 @@ static_assert(offsetof(FrameShaderConstants, spot_direction_world) == 176);
 static_assert(offsetof(FrameShaderConstants, spot_light) == 192);
 static_assert(offsetof(FrameShaderConstants, spot_cone) == 208);
 static_assert(offsetof(FrameShaderConstants, light_view_projection) == 224);
-static_assert(sizeof(FrameShaderConstants) == 288);
+static_assert(offsetof(FrameShaderConstants, fog_direct_light) == 288);
+static_assert(sizeof(FrameShaderConstants) == 304);
 
 struct MeshGeometry
 {

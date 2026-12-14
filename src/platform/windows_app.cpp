@@ -83,6 +83,10 @@ InputState poll_input(HWND window, WindowState& state)
     input.fog_scattering_down = is_key_down(VK_F3);
     input.fog_scattering_up = is_key_down(VK_F4);
     input.reset_fog_optics = is_key_down(VK_F5);
+    input.fog_phase_down = is_key_down(VK_F6);
+    input.fog_phase_up = is_key_down(VK_F7);
+    input.fog_light_down = is_key_down(VK_F8);
+    input.fog_light_up = is_key_down(VK_F9);
     input.density_slice_previous = is_key_down(VK_OEM_4); // [
     input.density_slice_next = is_key_down(VK_OEM_6); // ]
     input.exposure_down = is_key_down('1');
