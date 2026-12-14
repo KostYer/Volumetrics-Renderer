@@ -1,8 +1,21 @@
 # Volumetrics Renderer
 
-A C++20 / DirectX 12 learning project whose intended result is a usable scene renderer with editable volumetric fog and lighting.
+A C++20 and DirectX 12 renderer for Blender-authored scenes, with non-PBR lighting and ray-marched volumetric fog.
 
-Repository: [KostYer/Volumetrics-Renderer](https://github.com/KostYer/Volumetrics-Renderer).
+This is an active learning project focused on shaders, lighting, and volumetrics. Scene rendering and directional fog scattering are implemented; volume editing and further volumetric lighting features are in development.
+
+[Build and run](#build-and-run) · [Controls](#controls) · [Project structure](#project-structure) · [Roadmap](#roadmap) · [Learning contract](#learning-contract) · [Current handoff](#current-handoff)
+
+## Current features
+
+- Static GLB scene import with authored placement, base-color textures, alpha cutout, roughness maps, and normal mapping.
+- Non-PBR directional, point, and spot lighting, with filtered directional shadows on scene geometry.
+- HDR scene rendering, exposure, Reinhard tone mapping, sRGB output, and optional desaturation.
+- A bounded fog volume with depth-clipped ray marching, procedural 3D density, noise controls, and world-space animation.
+- Directional-light fog scattering with adjustable extinction, scattering albedo, Henyey-Greenstein directionality, and an explicit artistic light multiplier.
+- Debug views for depth, HDR range, view rays, fog transmission, and density slices; CPU tests and an optional GPU smoke test.
+
+Next: shadow visibility and light-path attenuation in fog, point/spot volumetric lighting, volume editing, and measured quality/performance improvements. The roadmap below defines the order; implemented features and learner verification are tracked separately in the current handoff.
 
 ## Goal and scope
 
@@ -23,6 +36,9 @@ Initial surface materials are deliberately non-PBR: base color/textures, diffuse
 This is a learning project with a substantial renderer as its outcome. Features must remain understandable in small steps; progress is measured by both working behavior and demonstrated understanding.
 
 ## Learning contract
+
+<details>
+<summary>Teaching workflow, implementation ownership, and verification rules</summary>
 
 **Learning-focus revision (2026-11-18):** the user delegates all supporting plumbing to the assistant: material records/assignments, model-to-render data flow, import/conversion, resource creation/upload/binding setup, and test maintenance. Implement these as needed, summarize the result, and do not assign plumbing exercises or quizzes. Do not prebuild all future systems at once. The learning focus is rendering behavior, shader calculations, lighting, and ultimately volumetrics. Explain a GPU mechanism when needed to understand a rendering result, without making routine API/data bookkeeping the lesson. The numbered block, learner-coding, and verification rules below apply to substantive rendering lessons. Use actual project code and clearly specified observations; avoid invented ambiguous failures with many equally plausible causes. Existing material/import infrastructure is not a prerequisite quiz track. Delegated implementation is not evidence of learner mastery.
 
@@ -98,6 +114,8 @@ Keep the following information together in Current handoff:
 
 Keep completed progress as short factual notes. Do not grow this README into an archive of old conversations or contradictory instructions. `AGENTS.md` directs future work back to this contract.
 
+</details>
+
 ## Roadmap
 
 This is the agreed direction, not a claim that these features already exist. Each milestone will be split into small logical blocks when we reach it.
@@ -117,23 +135,15 @@ This is the agreed direction, not a claim that these features already exist. Eac
 
 Debug visualization and adjustable parameters accompany the relevant volume blocks; they are not all postponed until milestone 9. Milestone 9 turns them into a coherent editing workflow. Full PBR remains outside this plan.
 
-## Existing foundation
+## Rendering pipeline
 
-The application is organized into the modules below. It already contains:
+Blender scenes are exported as GLB files and loaded at startup. The renderer draws directional shadow depth, then shades opaque/cutout geometry into HDR scene color and camera depth. A fullscreen pass integrates fog up to the visible geometry, composites transmission and scattered light with scene color, and applies the selected output processing. Debug views expose intermediate results.
 
-- A Win32 window and DirectX 12 device, swap chain, command recording, presentation, and resize handling.
-- The four static objects in `assets/scenes/scene_0.glb`, camera controls, depth testing, and a back-face culling toggle.
-- Inherited basic directional lighting and per-draw transforms/tints populated from authored GLB base colors.
-- Imported UVs are retained in mesh data for later material lessons; the current mesh shader uses color and lighting only. Demo-only T/M/F controls were retired with the procedural scene.
-- Per-frame command allocators and frame/draw constant buffers protected by fence values.
+Fog currently receives directional illumination with an adjustable phase function. Scene-shadow visibility at fog samples, attenuation along the light path, and point/spot fog scattering are planned. Surface lighting deliberately remains non-PBR, and the fog light multiplier is artistic tuning for the current relative light units.
 
-The completed desaturation side quest supplied an offscreen scene texture and fullscreen pass. Block4.2b now uses that path every frame, with G selecting copy/desaturation and J exposing camera depth. The color side quest imports material base-color factors through the existing draw tint. These are existing mechanisms, not a finished scene renderer or passed roadmap milestones. Broader material support, the full lighting system, HDR/display processing, volumes, and editor are still roadmap work; a skybox remains optional roadmap work. Static GLB geometry import is implemented as delegated utility work; it is not a passed lesson.
+## Project structure
 
-The previous learning track is complete through texture filtering. Its long README and standalone C++/CPU-renderer exercises have been removed from the working project; the initial Git commit preserves them.
-
-## Preparation refactor
-
-The old `src/directx_sandbox.cpp` mixed window management, scene changes, geometry generation, GPU ownership, and shader source in one file. It has been replaced by these modules so future changes have a clear home:
+Platform input, CPU scene data, asset preparation, GPU resources, and shader calculations have separate modules:
 
 | Location | Responsibility |
 | --- | --- |
@@ -149,30 +159,11 @@ The old `src/directx_sandbox.cpp` mixed window management, scene changes, geomet
 | `src/renderer/renderer_constants.cpp` | Conversion of scene data into shader constants and writes into the available frame's buffers. |
 | `src/renderer/renderer_pipeline.cpp` | Root signature, static samplers, input layout, and pipeline states. |
 | `src/renderer/gpu_types.h`, `dx12_helpers.*` | GPU layouts, per-frame resources, and small DirectX helpers. |
-| `shaders/scene.hlsl` | Vertex and pixel shader source. CMake embeds it in a generated header; the existing runtime shader compiler still compiles it during initialization. |
+| `shaders/scene.hlsl` | Forward surface shading, material textures, lighting, and directional shadows. |
+| `shaders/sceneOutputPS.hlsl`, `shaders/fullScreenVS.hlsl` | Fullscreen fog integration/composition, output processing, and debug views. CMake embeds shader sources; they compile during renderer initialization. |
 | `tests/` | CPU regression checks and an optional hidden-window GPU smoke test. |
 
-The application polls input and calls `renderer.render(poll_input())`. The renderer waits until its current frame's GPU work is finished, updates its CPU scene, converts scene values into frame/draw constants, binds resources, draws, and signals the fence. `FrameResources` still owns both constant buffers and its command allocator; the extraction preserves their shared reuse boundary.
-
-Historical refactor example (the active renderer now loads the GLB instead):
-
-```cpp
-// CPU data can be generated without a GPU device.
-MeshData make_cube_mesh();
-
-// Renderer creates and owns the corresponding GPU buffers.
-cube_mesh_ = upload_mesh_geometry(make_cube_mesh());
-```
-
-```cpp
-// Scene update is independent of Windows input polling.
-scene_.update(input);
-update_draw_constants(); // Packs scene data into the current frame's mapped buffers.
-```
-
-Both constant-buffer types now use one allocation/mapping helper. Mesh uploads reject empty data, invalid indices, and oversized buffer views. The window stores its own application pointer instead of using a global renderer pointer. Resource owners cannot be copied accidentally, and renderer shutdown catches GPU-wait exceptions so cleanup does not throw during exception unwinding.
-
-The preparation preserved the inherited cube/pyramid demo and controls. That baseline was a fixed two-object scene with frame-based animation/movement, 16-bit indices, and one checker texture; the GLB utility below replaces its active geometry and removes its demo animation. The pre-course utility fix constrains border/corner resizing to a 16:9 client area, fits maximize to that ratio, and corrects the projection for the actual viewport aspect ratio. The new course uses imported geometry. The minimal draw list now follows the imported mesh-part count; there is no general engine framework or asset manager.
+The application polls input and calls `renderer.render(poll_input())`. Before reusing a frame's resources, the renderer waits for that frame's GPU work to finish. It updates the scene, writes frame/draw constants, records the rendering passes, presents, and signals the fence. Per-frame command allocators and mapped constant buffers share this synchronization boundary.
 
 ## Build and run
 
@@ -196,7 +187,7 @@ cmd /c 'chcp 65001 >nul && call "C:\Program Files (x86)\Microsoft Visual Studio\
 
 Localized MSVC `/showIncludes` output has repeatedly been decoded inconsistently by CMake/Ninja, leaving zero tracked header dependencies even when a build reports success. On 2026-11-26 this left a regenerated embedded shader header unused by the older renderer object/executable. CMake now explicitly lists all project `src/*.h` headers as object dependencies for every configured target and explicitly depends on the generated shader header in `renderer_pipeline.cpp`. Header edits therefore rebuild the small project's sources regardless of localized include parsing; shader edits regenerate the embedded header and recompile its consumer. New project headers are discovered with `CONFIGURE_DEPENDS`. The tradeoff is broader recompilation after header edits. Continue using consistent UTF-8 configure/build commands for readable output; correctness of project-header tracking no longer relies on that encoding. Historical UTF-8-only repair on 2026-11-10 was not durable across IDE regeneration.
 
-In Rider, select the **`volumetrics_renderer`** CMake Application run configuration. Old build folders may still contain `directx_sandbox.exe`; building the compatibility target does not update that obsolete executable. Its window title is `DirectX 12 Triangle - C++ Rendering Journey`; the current application's title is `Volumetrics Renderer`. Stop an already-running old instance and launch the current executable to see source changes.
+In Rider, select the **`volumetrics_renderer`** CMake Application run configuration and launch the executable from the selected preset's build folder. The application window is titled `Volumetrics Renderer`.
 
 CMake builds the CPU code as `scene_core`, GPU code as `renderer_dx12`, and the Windows executable as `volumetrics_renderer`. Options use the project prefix: `VR_ENABLE_ASAN` and `VR_ENABLE_GPU_TESTS`; obsolete `CPPRJ_` options were removed. Shader edits regenerate the embedded source on the next build, so running the executable does not depend on the working directory containing a shader file.
 
@@ -215,6 +206,8 @@ ctest --test-dir out/build/debug --output-on-failure
 ```
 
 The earlier `debug-asan` build could not link because this MSVC installation lacks `clang_rt.asan_dynamic_runtime_thunk-x86_64.lib`. The refactor does not install that component, and ASan has not been reverified. Normal debug/release builds do not need it.
+
+### Controls
 
 | Control | Current behavior |
 | --- | --- |
@@ -247,14 +240,14 @@ The earlier `debug-asan` build could not link because this MSVC installation lac
 | N | Toggle raw grayscale density slice inspection (black0, white1), overriding other previews and color processing. |
 | F | Cycle density noise frequency 4 -> 8 -> 2 -> 4 cells across each box axis; regenerates the same-seed texture for both N and fog. Starts4; one change per press. |
 | B | Switch density noise between one and two octaves (starts one). Second octave doubles the selected F frequency with half weight; normalized blend feeds both N and fog. One change per press. |
-| M | Play/pause fog density drift; starts paused. Offset currently advances0.05 texture tiles per simulation second (2 world units/s at the default40-unit tile). Moves the sampled density pattern along world +X inside fixed bounds; explicit world-speed tuning is the active7.9 assignment. |
+| M | Play/pause fog density drift; starts paused. Moves the sampled density pattern along world +X at2 world units/s inside fixed bounds (0.05 texture tiles/s at the default40-unit tile). |
 | L | Reset fog drift offset to0 and pause. Does not reset the camera or density settings. |
 | [ / ] | While N is enabled, select previous/next Z slice, one per press, clamped0..31; startup slice16. |
 | T | Toggle Reinhard tone mapping after exposure/optional grayscale (starts enabled); raw K markers and J/H depth previews bypass it. |
 | V | Toggle final sRGB encoding after tone mapping (starts enabled); raw K markers and J/H previews bypass it. |
 | Hold 1 / 2; 3 | Decrease/increase exposure by one stop per second (-8..8); reset to0. Scales scene RGB in fullscreen output; diagnostic markers/depth previews bypass it. |
 
-The imported scene uses authored base-color factors/textures with the existing non-PBR directional/point/spot lighting. Roughness factors control non-PBR highlights. Roughness maps modulate those factors through their green channel. Normal images and tangent frames are prepared for5.M3b; applying them to lighting awaits the learner integration. Metallic, specular and IOR shading remain unsupported. The procedural demo controls were retired; F is now reused for density frequency. The editor will be introduced in later blocks.
+The imported scene uses authored base-color factors/textures with non-PBR directional/point/spot lighting. Roughness factors and the green channel of roughness maps control highlight width. Normal maps use imported or generated tangent frames to perturb shading normals. Full glTF metallic/PBR shading, specular/IOR extensions, and an interactive editor are not implemented.
 
 ## Static GLB import utility
 
@@ -280,13 +273,16 @@ Camera angles are yaw/pitch in degrees (+Y up, yaw0 faces+Z, yaw180 faces-Z, pos
 
 `src/assets/gltf_import.cpp` uses vendored [cgltf 1.15](https://github.com/jkuhlmann/cgltf/tree/v1.15) (MIT; `third_party/cgltf/`). It reads the selected scene and converts each mesh primitive into our CPU `MeshData`, baking ancestor/node transforms into positions and inverse-transpose transforms into normalized normals. It negates Z to convert glTF's right-handed coordinates to the renderer's left-handed world and corrects index winding, including mirrored nodes. Each occurrence currently gets its own static mesh buffers; GPU sharing/instancing is not implemented.
 
-Supported: embedded uncompressed GLB, static triangles, dense float positions/normals/UVs, and unsigned8/16/32-bit source indices converted to32-bit GPU indices (within UINT-sized buffer views). Non-indexed triangles also work. Materials retain name, linear RGBA baseColorFactor, optional embedded PNG/JPEG baseColorTexture, sampler wrapping, double-sided flag and OPAQUE/MASK alpha mode. Missing assignments/images use white fallback. Base-color textures select their authored TEXCOORD set; KHR_texture_transform scale/rotation/offset and optional texCoord override are baked into vertices. Referenced base-color and roughness images are retained/deduplicated by source and color/data role. Roughness has its own UV set/transform and wrap modes; image data uses direct averaging for mips and UNORM SRVs. Roughness shader sampling/bindings are implemented;5.M2 practical and quiz are complete. Normal textures retain independent UV transforms/wrap modes and finite normal scale, using linear data images/mips. Authored TEXCOORD_0 tangents are transformed with corrected handedness when applicable; missing tangents or different/transformed normal UVs use vendored MikkTSpace, splitting incompatible corner frames. Imported scales are baked; runtime tangent transport assumes the current rotation/translation models. Completely degenerate UVs get a finite fallback frame without promising meaningful texture orientation. Normal resources and shader frame construction are prepared, while5.M3b learner packing/bindings/mapped-normal application remain pending. Other PBR channels remain unused. WIC in assets/texture_mips.cpp decodes RGBA and generates linear-space-averaged color mips; renderer_textures.cpp uploads the prepared mip chain and creates sRGB texture SRVs. Sampling decodes texture RGB to linear; alpha is linear. Final display encoding stays deferred to milestone5. MASK cutoff applies in camera and shadow passes; double-sided back-face normals are reversed for shading. Latest scene leaf material is authored OPAQUE, so image alpha does not implicitly enable clipping. Alpha BLEND, external images, sparse accessors, compressed data, required extensions other than KHR_texture_transform, skinning, animation, morph targets and singular transforms are rejected. File limit256MiB; decoded base-color images limited to8192 per axis. Texture filtering is trilinear with imported wrap/clamp/mirror modes.
+Supported: embedded uncompressed GLB, static triangles, dense float positions/normals/UVs, and unsigned8/16/32-bit source indices converted to32-bit GPU indices (within UINT-sized buffer views). Non-indexed triangles also work. Materials retain name, linear RGBA baseColorFactor, optional embedded PNG/JPEG baseColorTexture, sampler wrapping, double-sided flag and OPAQUE/MASK alpha mode. Missing assignments/images use white fallback. Base-color textures select their authored TEXCOORD set; KHR_texture_transform scale/rotation/offset and optional texCoord override are baked into vertices. Referenced base-color and roughness images are retained/deduplicated by source and color/data role. Roughness has its own UV set/transform and wrap modes; image data uses direct averaging for mips and UNORM SRVs. Roughness shader sampling/bindings are implemented;5.M2 practical and quiz are complete. Normal textures retain independent UV transforms/wrap modes and finite normal scale, using linear data images/mips. Authored TEXCOORD_0 tangents are transformed with corrected handedness when applicable; missing tangents or different/transformed normal UVs use vendored MikkTSpace, splitting incompatible corner frames. Imported scales are baked; runtime tangent transport assumes the current rotation/translation models. Completely degenerate UVs get a finite fallback frame without promising meaningful texture orientation. Normal textures, bindings, tangent-frame construction, and mapped-normal lighting are implemented. Other PBR channels remain unused. WIC in assets/texture_mips.cpp decodes RGBA and generates linear-space-averaged color mips; renderer_textures.cpp uploads the prepared mip chain and creates sRGB texture SRVs. Sampling decodes texture RGB to linear; alpha is linear. The fullscreen output pass applies final sRGB encoding after exposure and optional tone mapping. MASK cutoff applies in camera and shadow passes; double-sided back-face normals are reversed for shading. Latest scene leaf material is authored OPAQUE, so image alpha does not implicitly enable clipping. Alpha BLEND, external images, sparse accessors, compressed data, required extensions other than KHR_texture_transform, skinning, animation, morph targets and singular transforms are rejected. File limit256MiB; decoded base-color images limited to8192 per axis. Texture filtering is trilinear with imported wrap/clamp/mirror modes.
 
-`Renderer::create_scene_mesh_resources` uploads the decoded arrays using the existing upload buffers, copy commands, barriers, and fence wait. The procedural meshes no longer appear in the active scene. Mesh and draw vectors replace the fixed two-object arrays, and each buffered frame has a constant-buffer slot per imported draw, allocated at startup. `Scene::set_imported_geometry` sets static identity draw transforms (placement is already baked) and computes initial camera framing from bounds. The camera supports yaw and limited pitch; keyboard forward/strafe movement stays horizontal, with Q/E controlling height. Conventional near/far depth mapping and explicit vertical field of view are implemented. Startup/reset framing uses a fixed 60-degree reference, independent of the adjustable rendering FOV; changing vertical_fov_degrees_ changes the lens without relocating the camera. Movement/timing remains rendering work.
+`Renderer::create_scene_mesh_resources` uploads the decoded arrays using the existing upload buffers, copy commands, barriers, and fence wait. The procedural meshes no longer appear in the active scene. Mesh and draw vectors replace the fixed two-object arrays, and each buffered frame has a constant-buffer slot per imported draw, allocated at startup. `Scene::set_imported_geometry` sets static identity draw transforms (placement is already baked) and computes initial camera framing from bounds. The camera supports yaw and limited pitch; forward/back movement follows the viewing direction, strafing moves sideways, and Q/E controls world-space height. Conventional near/far depth mapping and explicit vertical field of view are implemented. Startup/reset framing uses a fixed 60-degree reference, independent of the adjustable rendering FOV; changing vertical_fov_degrees_ changes the lens without relocating the camera. Camera movement uses elapsed frame time.
 
 Generated normal-map tangent meshes are cached in `.renderer-cache/tangents/` beside the loaded GLB (normally `out/build/<preset>/assets/scenes/.renderer-cache/tangents/`). The cache retains the complete generated vertices/indices, including tangent seam splits. Its key includes all decoded vertex attributes and indices after static transforms and UV transforms, so changed mesh data regenerates automatically while shader edits and executable rebuilds reuse it. Authored usable tangents bypass generation as before. Version/size/checksum checks reject stale or damaged entries; unavailable storage falls back to generation. Cache folders are ignored by Git and can be deleted to force regeneration. Prepared RGBA texture mip chains are also cached under the sibling `.renderer-cache/textures/` folder, keyed by embedded image bytes and color/data role. This skips PNG/JPEG decoding and CPU mip filtering on repeated launches while preserving exact pixels. Changed images or filtering versions regenerate; GPU resource creation/upload still happens each launch. First loads of uncached/changed data still incur preparation. Optional startup timing: set `VR_STARTUP_TRACE` to an output log path before launching; without it, no trace file is written.
 
 ## Current handoff
+
+<details>
+<summary>Active block, exact learner progress, and verification evidence</summary>
 
 - **Active block8.4 - phase/directionality (2026-12-14):** user confirms8.3 complete and explicitly requests the next block. Before production edits, reserve learner ownership of `shaders/sceneOutputPS.hlsl::phase_function` and its use in `integrate_fog`: implement Henyey-Greenstein weighting from the cosine between incoming light travel and outgoing camera travel; preserve8.2 accumulation and8.3 extinction/albedo behavior. Assistant supplies direction binding, bounded g controls, constants and necessary test maintenance. Expected result after learner integration: positive g favors viewing toward the light through fog; negative g favors the opposite arrangement; g0 preserves isotropic output. No shadows/light-path extinction in this block. Existing README modifications predate this block and are preserved.
 - **8.4 supporting implementation/teaching:** `FogSceneLight` reads the world-space toward-source direction from b1 byte64 (`packoffset(c4)`) as `fog_direction_to_light`. Fog illumination now comes from b1 byte288 (`packoffset(c18)`), with the explicit multiplier described in the utility fix below. b6/root15 carries3 floats (12 bytes); `fog_phase_g` defaults0. F6/F7 adjust g at0.5/s within[-0.8,0.8]; F5 resets extinction/albedo/g to0.08/0.9/0. Root cost64 DWORDs. Learner now implements `phase_function(float3 world_direction)`: incoming=-normalize(toward_light), outgoing=-world_direction, c=clamp(dot(incoming,outgoing),-1,1), d=1+g*g-2*g*c, p=(1-g*g)/(4*pi*pow(d,1.5)), pi3.1416. Source remains incident RGB*intensity*p*albedo before the loop. This helper signature is a valid adaptation of the proposed cosine-input signature. Positive g favors continuing incoming travel; negative g reversal; g0 restores the isotropic model (pi approximation improved from3.14 to3.1416, and the subsequent utility recalibrates incident light, so exact old pixel identity is not promised). Example g0.5 gives p about0.478 at c1 and0.0177 at c-1. p is an angular density and may exceed1; it is not saturated. Angular distribution is normalized; g redistributes light without changing extinction or total scattering fraction. Directions are constant along each directional-light camera ray. Reference: https://www.pbr-book.org/4ed/Volume_Scattering/Phase_Functions (both-away convention there has a different denominator sign).
@@ -560,3 +556,5 @@ Generated normal-map tangent meshes are cached in `.renderer-cache/tangents/` be
 - **Rendering focus:**8.4 active: HG code/automated checks passed. Explicit fog-light multiplier utility restores visibly checked default haze; F8/F9 tune it, F5 resets12. User retains the artistic12x gain while questioning physical consistency; mathematical audit and known surface/fog normalization mismatch recorded above. Quiz0/1 and exact Question1/1 remain saved on hold.8.3 complete: practical passed; quiz2/2, including coefficient-to-code tracing.8.2 complete: learner segment-accumulation practical passed; quiz1/1 passed after correction and fresh camera-path attenuation check. No remaining8.2 assignment/question.8.1 complete, explanation-only, quiz1/1 after clarification/fresh checks.7.9 complete: practical passed and quiz1/1; milestone7 complete including7.8/7.9 extension.7.6 complete: threshold/density shaping practical passed; quiz1/1 passed after correction and fresh application. 7.5 complete: two-octave density generation/B control implemented; explanation-only, quiz2/2 passed. 7.4 complete: noise frequency controls implemented; explanation-only, quiz2/2 passed. 7.3 complete: texture-driven fog integration practical and quiz1/1 passed. 7.2 complete: practical and quiz1/1 passed. 7.1 complete, explanation-only, quiz2/2. Texture ray marching is learner-implemented and behavior verified; block verification complete. Milestone6 complete:6.6 practical passed after learner corrections and accepted prediction; quiz1/1 passed on constant fog color versus scene-light response. 6.5 complete: practical passed after corrections; quiz1/1 after sign clarification and learner derivation T1=T squared. 6.4 complete: practical passed after learner mask correction; quiz1/1 after clarification and correct6/0.75=8 calculation. 6.3 complete (practical and quiz2/2);6.2 complete (assisted practical and quiz1/1);6.1 complete2/2. 5.M3b complete (practical after assisted corrections and quiz1/1);5.M3a complete2/2. Preserve supplied-versus-verified evidence and separate deferrals.
 - **Earlier work:** preparation refactor and fixed-aspect resizing were utilities, not lessons; resize quiz withdrawn (0/2, not passed). Abandoned extra-cube lesson was removed and is not progress. Prior rendering track through texture filtering is complete; reuse it without restarting a C++ course. Ninja's localized include-prefix issue was repaired using matching UTF-8 configure/build settings on 2026-11-10; keep those settings consistent.
 - **Desaturation:** completed side quest, unrelated to formal milestone completion. Originally G selected offscreen desaturation or direct-to-back-buffer bypass. Since4.2b every frame uses offscreen scene color -> fullscreen output -> back buffer; G only toggles desaturation and starts disabled. Frame-safe transitions, resize SRV refresh, and existing effect code are retained. Former F.1 question remains withdrawn. It does not pass, skip, or renumber milestone 5.
+
+</details>
