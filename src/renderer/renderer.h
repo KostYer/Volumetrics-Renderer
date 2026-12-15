@@ -32,6 +32,11 @@ public:
     std::vector<float> read_shadow_depth();
     std::vector<float> read_camera_depth();
     std::vector<float> read_density_volume();
+    // CPU snapshot for independent diagnostic references; does not execute a shader.
+    FrameShaderConstants diagnostic_frame_constants() const
+    {
+        return make_frame_shader_constants(scene_.camera_frame());
+    }
     // RGBA floats decoded from the scene target; values above 1 are preserved.
     std::vector<float> read_scene_color();
     std::vector<std::uint8_t> read_presented_color();

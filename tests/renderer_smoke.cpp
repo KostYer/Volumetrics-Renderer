@@ -1,5 +1,6 @@
 #include "renderer/renderer.h"
 #include "scene/startup_settings.h"
+#include "fog_shadow_reference.h"
 
 #include <iostream>
 #include <stdexcept>
@@ -215,6 +216,8 @@ int main()
             throw std::runtime_error("Single-octave fog was not restored exactly.");
         renderer.render({});
         std::vector<double> startup_transmittance(initial_camera_depth.size(), 1.0);
+        std::vector<double> scattering_weights(initial_camera_depth.size(), 0.0);
+        std::vector<double> startup_scattering_weights;
         const auto unorm_byte = [](float value)
         {
             return std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f);
@@ -249,7 +252,7 @@ int main()
                 for (std::size_t channel = 0; channel < 3; ++channel)
                     composed[pixel * 4 + channel] = static_cast<float>(
                         source[pixel * 4 + channel] * transmission[pixel] +
-                        fog_rgb[channel] * (1.0 - transmission[pixel]));
+                        fog_rgb[channel] * (transmission[pixel] == 1.0 ? 0.0 : scattering_weights[pixel]));
             return composed;
         };
         // Integration checks for the shipped scene1 box and startup camera.
@@ -276,6 +279,28 @@ int main()
             GetClientRect(window, &client);
             const std::size_t width = client.right - client.left;
             const std::size_t height = client.bottom - client.top;
+            struct ShadowReferenceCache
+            {
+                std::array<float, 16> matrix;
+                double camera_z, scroll_offset;
+                std::vector<double> weights;
+            };
+            std::vector<ShadowReferenceCache> shadow_references;
+            const auto shadow_weights = [&](double camera_z, double scroll_offset)
+            {
+                const auto frame = renderer.diagnostic_frame_constants();
+                std::array<float, 16> matrix{};
+                for (int row = 0; row < 4; ++row)
+                    for (int column = 0; column < 4; ++column)
+                        matrix[row * 4 + column] = frame.light_view_projection[row][column];
+                for (const auto& cached : shadow_references)
+                    if (cached.matrix == matrix && cached.camera_z == camera_z && cached.scroll_offset == scroll_offset)
+                        return cached.weights;
+                auto weights = fog_shadow_weights(renderer.read_camera_depth(), UINT(width), UINT(height),
+                    camera_z, scroll_offset, density_values, renderer.read_shadow_depth(), frame);
+                shadow_references.push_back({matrix, camera_z, scroll_offset, weights});
+                return weights;
+            };
             const auto export_fog_comparison = [&](const char* path,
                                                     const std::vector<std::uint8_t>& pixels)
             {
@@ -387,6 +412,20 @@ int main()
                 }
                 // Check actual composition at every camera pose against the same
                 // independent world-space reference, without using quantized I output.
+                scattering_weights = shadow_weights(camera_z, scroll_offset);
+                std::size_t shadowed_rays = 0, illuminated_rays = 0;
+                for (std::size_t pixel = 0; pixel < transmission.size(); ++pixel)
+                {
+                    const double unshadowed = 1.0 - transmission[pixel];
+                    if (scattering_weights[pixel] < -1e-9 || scattering_weights[pixel] > unshadowed + 1e-6)
+                        throw std::runtime_error("Geometric shadow weight escaped0..unshadowed scattering.");
+                    shadowed_rays += unshadowed > 0.05 && scattering_weights[pixel] < unshadowed * 0.8;
+                    illuminated_rays += unshadowed > 0.05 && scattering_weights[pixel] > unshadowed * 0.99;
+                }
+                if (camera_z == 25.0 && scroll_offset == 0.0 &&
+                    (shadowed_rays < 100 || illuminated_rays < 100))
+                    throw std::runtime_error("Fog shadow fixture needs both occluded and illuminated rays.");
+                std::cout << "Fog shadow rays: occluded=" << shadowed_rays << " lit=" << illuminated_rays << '\n';
                 const auto source = renderer.read_scene_color();
                 const auto composed = compose_reference(source, transmission);
                 vr::InputState toggle;
@@ -420,6 +459,7 @@ int main()
                     preview.write(reinterpret_cast<const char*>(outside.data() + pixel), 3);
             }
             startup_transmittance = check_fog_image(outside, 25.0);
+            startup_scattering_weights = scattering_weights;
             for (std::size_t pixel = 0; pixel < outside.size(); pixel += 4)
             {
                 if (outside[pixel] != outside[pixel + 1] ||
@@ -499,6 +539,7 @@ int main()
                                               double fog_light_multiplier = 12.0)
             {
                 const auto source = renderer.read_scene_color();
+                scattering_weights = shadow_weights(25.0, 0.0);
                 auto composed = compose_reference(source, transmission, intensity, albedo, fog_light_multiplier);
                 if (g != 0.0)
                 {
@@ -522,7 +563,8 @@ int main()
                         for (std::size_t channel = 0; channel < 3; ++channel)
                             composed[pixel * 4 + channel] = static_cast<float>(
                                 source[pixel * 4 + channel] * transmission[pixel] +
-                                isotropic_source[channel] * angular_ratio * (1.0 - transmission[pixel]));
+                                isotropic_source[channel] * angular_ratio *
+                                    (transmission[pixel] == 1.0 ? 0.0 : scattering_weights[pixel]));
                     }
                 }
                 renderer.render({});
@@ -763,6 +805,7 @@ int main()
                 throw std::runtime_error("Fog depth fixture needs both clear and shortened intervals.");
             if (maximum_mean_density - minimum_mean_density < 0.05)
                 throw std::runtime_error("Fog integration fixture needs differing mean densities along rays.");
+            scattering_weights = startup_scattering_weights;
             std::cout << "Ray mean density range: " << minimum_mean_density << ".."
                 << maximum_mean_density << "\n";
         }
@@ -1298,8 +1341,10 @@ int main()
         resized_fog_preview.fog_interval_preview_key = true;
         renderer.render(resized_fog_preview);
         const auto resized_transmission = renderer.read_presented_color();
-        // At this arbitrary moved/rotated pose, check consistency with the fog
-        // diagnostic, accounting for its half-byte quantization interval.
+        // At this arbitrary moved/rotated pose, geometric visibility is bounded
+        // by0..1. Check the full image against extinction-only and unshadowed
+        // limits, accounting for I's half-byte quantization. Exact CPU shadow
+        // composition is checked above at the controlled camera/light fixtures.
         const auto resized_fog_rgb = fog_source_reference();
         for (std::size_t channel = 0; channel < resized_output.size(); ++channel)
         {
@@ -1311,10 +1356,9 @@ int main()
                 const float t_low = std::max(0.0f, transmission - 0.5f / 255.0f);
                 const float t_high = std::min(1.0f, transmission + 0.5f / 255.0f);
                 const float fog_source = static_cast<float>(resized_fog_rgb[component]);
-                const float difference = resized_source[channel] - fog_source;
-                lower = fog_source + difference * t_low;
-                upper = fog_source + difference * t_high;
-                if (lower > upper) std::swap(lower, upper);
+                lower = resized_source[channel] * t_low;
+                upper = std::max(resized_source[channel] * t_low + fog_source * (1 - t_low),
+                    resized_source[channel] * t_high + fog_source * (1 - t_high));
             }
             if (resized_output[channel] < unorm_byte(lower) - 1 ||
                 resized_output[channel] > unorm_byte(upper) + 1)
