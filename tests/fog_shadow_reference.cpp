@@ -4,13 +4,14 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <thread>
 
 #ifdef _MSC_VER
 #pragma runtime_checks("", off)
 #pragma optimize("gt", on)
 #endif
 
-std::vector<double> fog_shadow_weights(
+FogShadowReference fog_shadow_weights(
     const std::vector<float>& camera_depth, unsigned width, unsigned height,
     double camera_z, double scroll_offset, const std::vector<float>& density,
     const std::vector<float>& shadow_depth, const vr::FrameShaderConstants& frame)
@@ -112,8 +113,44 @@ std::vector<double> fog_shadow_weights(
     const float a = 100.0f / (100.0f - 0.1f), b = -a * 0.1f;
     const double lower[3] = {-26.382906, -2.496217, -31.696640};
     const double upper[3] = {26.382906, 14.535171, 21.069172};
-    std::vector<double> weights(camera_depth.size());
-    for (unsigned y = 0; y < height; ++y)
+    const double light_length = std::sqrt(
+        double(frame.light_direction[0]) * frame.light_direction[0] +
+        double(frame.light_direction[1]) * frame.light_direction[1] +
+        double(frame.light_direction[2]) * frame.light_direction[2]);
+    const double light_direction[3] = {frame.light_direction[0] / light_length,
+        frame.light_direction[1] / light_length, frame.light_direction[2] / light_length};
+    const auto light_transmission = [&](double wx, double wy, double wz)
+    {
+        const double position[3] = {wx, wy, wz};
+        double length = 1e30;
+        // P is inside the authored world box. Find the nearest forward face
+        // directly in world space, independently of the shader's local slabs.
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            if (light_direction[axis] == 0) continue;
+            const double face = light_direction[axis] > 0 ? upper[axis] : lower[axis];
+            length = std::min(length, (face - position[axis]) / light_direction[axis]);
+        }
+        if (length <= 0) return 1.0;
+        const double segment = length / 16;
+        double optical_depth = 0;
+        for (int sample = 0; sample < 16; ++sample)
+        {
+            // Integrate in light travel order: volume entry back toward P.
+            const double distance = length - (sample + 0.5) * segment;
+            optical_depth += 0.08 * segment * sample_density(
+                wx + light_direction[0] * distance,
+                wy + light_direction[1] * distance,
+                wz + light_direction[2] * distance);
+        }
+        return std::exp(-optical_depth);
+    };
+    FogShadowReference weights{std::vector<double>(camera_depth.size()),
+        std::vector<double>(camera_depth.size())};
+    const unsigned workers = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+    const auto integrate_rows = [&](unsigned worker)
+    {
+    for (unsigned y = worker; y < height; y += workers)
     for (unsigned x = 0; x < width; ++x)
     {
         const auto index = std::size_t(y) * width + x;
@@ -138,7 +175,7 @@ std::vector<double> fog_shadow_weights(
         if (exit <= entry) continue;
         const double delta = (exit - entry) / 64;
         const double step_length = delta * std::sqrt(direction[0] * direction[0] + direction[1] * direction[1] + 1);
-        double transmission = 1, weight = 0;
+        double transmission = 1, weight = 0, geometry_weight = 0;
         for (int sample = 0; sample < 64; ++sample)
         {
             const double distance = entry + (sample + 0.5) * delta;
@@ -148,10 +185,23 @@ std::vector<double> fog_shadow_weights(
             const double density_value = sample_density(wx, wy, wz);
             const double segment_loss = -std::expm1(-0.08 * density_value * step_length);
             if (segment_loss > 0)
-                weight += transmission * segment_loss * visibility(wx, wy, wz);
+            {
+                const double contribution = transmission * segment_loss * visibility(wx, wy, wz);
+                geometry_weight += contribution;
+                if (contribution > 0)
+                    weight += contribution * light_transmission(wx, wy, wz);
+            }
             transmission *= 1 - segment_loss;
         }
-        weights[index] = weight;
+        weights.scattering[index] = weight;
+        weights.geometry_only[index] = geometry_weight;
+    }
+    };
+    {
+        // Full-image nested quadrature is test-only; independent rows share no writes.
+        std::vector<std::jthread> threads;
+        for (unsigned worker = 0; worker < workers; ++worker)
+            threads.emplace_back(integrate_rows, worker);
     }
     return weights;
 }

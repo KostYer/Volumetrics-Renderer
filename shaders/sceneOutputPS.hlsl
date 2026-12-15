@@ -210,6 +210,42 @@ float shape_fog_density (float raw_density) //cut off trashhold value
     return shaped_density;
 }
 
+// Shared by camera and light rays: identical world scale, animation and threshold.
+float sample_fog_density(float3 world_position)
+{
+    float3 coordinates = world_position / fog_tile_length_world;
+    coordinates = float3(coordinates.x - fog_scroll_offset, coordinates.y, coordinates.z);
+    float density = fog_density_texture.SampleLevel(fog_animation_sampler, coordinates, 0.0);
+    return shape_fog_density(density);
+}
+
+float fog_light_transmittance(float3 world_position)
+{
+    if (fog_box_present < 0.5) return 1.0;
+    
+    
+    float3 world_direction = normalize(fog_direction_to_light.xyz);
+    float3 local_origin = mul(fog_world_to_local, float4(world_position, 1.0)).xyz;
+    float3 local_direction = mul(fog_world_to_local, float4(world_direction, 0.0)).xyz;
+    
+    float enter_distance, exit_distance;
+    if (!intersect_fog_box(local_origin, local_direction, enter_distance, exit_distance))
+        return 1.0;
+
+    float step_length = (exit_distance - enter_distance) / 16.0;
+    float density_distance  = 0.0f;
+    for (int i = 0; i < 16; ++i)
+    {
+        float sample_distance = enter_distance + (i + 0.5) * step_length;
+        float3 pos = world_position + world_direction * sample_distance;
+        density_distance += sample_fog_density(pos) * step_length;
+    }
+    
+    float transmittance = fog_transmittance(density_distance);
+    
+    return transmittance; 
+}
+
 
 struct FogIntegration
 {
@@ -258,20 +294,16 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
     {
         float sample_distance = enter_distance + (step + 0.5) * step_length;
         
-         float tile_len = fog_tile_length_world;
          float3 world_pos = camera_world_position + world_direction * sample_distance;
-         float3 coordinates = world_pos / tile_len;
-         coordinates = float3(coordinates.x - fog_scroll_offset, coordinates.y, coordinates.z);
-        
-        float density = fog_density_texture.SampleLevel(fog_animation_sampler, coordinates, 0.0);
-        density = shape_fog_density(density);
+        float density = sample_fog_density(world_pos);
         
         float t = fog_transmittance(density * step_length);
         
         float shaft_visibility = directional_shadow_visibility(world_pos);
- 
+        float dir_light_transmittance = fog_light_transmittance(world_pos); // we dimm the dir light that existed before the sample;
         float3 local_added = source_color * (1 - t); //added fron this segment only
-        local_added *= shaft_visibility;
+        local_added *= shaft_visibility * dir_light_transmittance;
+        // 8.6 learner-owned: apply fog_light_transmittance(world_pos) here.
         float3 contribution_at_camera = local_added * result.transmittance; //accumulated
         /*total = C × [(1 - tA) + tA × (1 - tB)]
               = C × [1 - tA + tA - tA × tB]

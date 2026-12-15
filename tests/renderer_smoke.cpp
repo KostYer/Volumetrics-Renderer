@@ -230,7 +230,7 @@ int main()
         };
         const auto fog_source_reference = [](double directional_intensity = 1.0,
                                              double scattering_albedo = 0.9,
-                                             double fog_light_multiplier = 12.0)
+                                             double fog_light_multiplier = vr::default_fog_light_multiplier)
         {
             const vr::DirectionalLight light;
             // Use the learner's 3.1416 approximation for pi; independently
@@ -244,7 +244,7 @@ int main()
                                           const std::vector<double>& transmission,
                                           double directional_intensity = 1.0,
                                           double scattering_albedo = 0.9,
-                                          double fog_light_multiplier = 12.0)
+                                          double fog_light_multiplier = vr::default_fog_light_multiplier)
         {
             auto composed = source;
             const auto fog_rgb = fog_source_reference(directional_intensity, scattering_albedo, fog_light_multiplier);
@@ -283,7 +283,7 @@ int main()
             {
                 std::array<float, 16> matrix;
                 double camera_z, scroll_offset;
-                std::vector<double> weights;
+                FogShadowReference weights;
             };
             std::vector<ShadowReferenceCache> shadow_references;
             const auto shadow_weights = [&](double camera_z, double scroll_offset)
@@ -412,20 +412,28 @@ int main()
                 }
                 // Check actual composition at every camera pose against the same
                 // independent world-space reference, without using quantized I output.
-                scattering_weights = shadow_weights(camera_z, scroll_offset);
-                std::size_t shadowed_rays = 0, illuminated_rays = 0;
+                const auto reference = shadow_weights(camera_z, scroll_offset);
+                scattering_weights = reference.scattering;
+                std::size_t shadowed_rays = 0, illuminated_rays = 0, fog_attenuated_rays = 0;
                 for (std::size_t pixel = 0; pixel < transmission.size(); ++pixel)
                 {
                     const double unshadowed = 1.0 - transmission[pixel];
-                    if (scattering_weights[pixel] < -1e-9 || scattering_weights[pixel] > unshadowed + 1e-6)
+                    const double geometric = reference.geometry_only[pixel];
+                    if (geometric < -1e-9 || geometric > unshadowed + 1e-6)
                         throw std::runtime_error("Geometric shadow weight escaped0..unshadowed scattering.");
-                    shadowed_rays += unshadowed > 0.05 && scattering_weights[pixel] < unshadowed * 0.8;
-                    illuminated_rays += unshadowed > 0.05 && scattering_weights[pixel] > unshadowed * 0.99;
+                    if (scattering_weights[pixel] < -1e-9 || scattering_weights[pixel] > geometric + 1e-9)
+                        throw std::runtime_error("Light-path fog increased the geometric scattering weight.");
+                    shadowed_rays += unshadowed > 0.05 && geometric < unshadowed * 0.8;
+                    illuminated_rays += unshadowed > 0.05 && geometric > unshadowed * 0.99;
+                    fog_attenuated_rays += geometric - scattering_weights[pixel] > 0.01;
                 }
                 if (camera_z == 25.0 && scroll_offset == 0.0 &&
                     (shadowed_rays < 100 || illuminated_rays < 100))
                     throw std::runtime_error("Fog shadow fixture needs both occluded and illuminated rays.");
                 std::cout << "Fog shadow rays: occluded=" << shadowed_rays << " lit=" << illuminated_rays << '\n';
+                if (camera_z == 25.0 && scroll_offset == 0.0 && fog_attenuated_rays < 100)
+                    throw std::runtime_error("Light-path fog fixture needs measurable incoming attenuation.");
+                std::cout << "Fog light-path attenuated rays: " << fog_attenuated_rays << '\n';
                 const auto source = renderer.read_scene_color();
                 const auto composed = compose_reference(source, transmission);
                 vr::InputState toggle;
@@ -536,10 +544,10 @@ int main()
                 std::cos(light_elevation) * std::cos(light_yaw)};
             const auto check_scattering = [&](const std::vector<double>& transmission,
                                               double intensity, double albedo, double g = 0.0,
-                                              double fog_light_multiplier = 12.0)
+                                              double fog_light_multiplier = vr::default_fog_light_multiplier)
             {
                 const auto source = renderer.read_scene_color();
-                scattering_weights = shadow_weights(25.0, 0.0);
+                scattering_weights = shadow_weights(25.0, 0.0).scattering;
                 auto composed = compose_reference(source, transmission, intensity, albedo, fog_light_multiplier);
                 if (g != 0.0)
                 {
@@ -606,9 +614,10 @@ int main()
             {
                 renderer.render(optics);
                 vr::InputState fog_light;
-                fog_light.fog_light_down = multiplier < 12.0;
-                fog_light.fog_light_up = multiplier > 12.0;
-                fog_light.delta_seconds = multiplier == 6.0 ? 0.5f : 10.0f;
+                fog_light.fog_light_down = multiplier < vr::default_fog_light_multiplier;
+                fog_light.fog_light_up = multiplier > vr::default_fog_light_multiplier;
+                fog_light.delta_seconds = multiplier == 6.0
+                    ? std::abs(float(multiplier) - vr::default_fog_light_multiplier) / 12.0f : 10.0f;
                 renderer.render(fog_light);
                 if (renderer.read_presented_color() != outside || renderer.read_scene_color() != initial_color)
                     throw std::runtime_error("Fog light multiplier changed transmission or surface lighting.");
