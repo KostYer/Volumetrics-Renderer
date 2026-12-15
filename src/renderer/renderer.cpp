@@ -373,6 +373,8 @@ void Renderer::render(const InputState& input)
     auto camera_depth_srv = color_srv;
     camera_depth_srv.ptr += 2 * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     command_list_->SetGraphicsRootDescriptorTable(2, color_srv); // t0: scene color
+    // The fullscreen shader reuses the material t1 slot for shadow depth.
+    command_list_->SetGraphicsRootDescriptorTable(3, shadow_srv); // t1: directional shadow
     command_list_->SetGraphicsRootDescriptorTable(5, camera_depth_srv); // t2: camera depth
     auto density_srv = color_srv;
     density_srv.ptr += density_srv_index_ *

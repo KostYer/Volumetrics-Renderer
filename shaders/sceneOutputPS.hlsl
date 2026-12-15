@@ -1,6 +1,10 @@
 Texture2D scene_texture : register(t0);
 SamplerState scene_sampler : register(s0);
 
+// Fullscreen t1 reuses the scene pass's material slot; s1 is its comparison sampler.
+Texture2D<float> directional_shadow_map : register(t1);
+SamplerComparisonState shadow_point_sampler : register(s1);
+
 // Camera depth uses the same pixel grid as scene color, with no filtering.
 Texture2D<float> camera_depth : register(t2);
 
@@ -8,13 +12,55 @@ Texture3D<float> fog_density_texture : register(t5);
 SamplerState fog_density_sampler : register(s5); // Linear, clamp, mip0 only.
 SamplerState fog_animation_sampler : register(s6); // Linear, wrap, mip0 only.
 
-// Frame buffer: direction row4, fog illumination row18 in b1.
+// Frame buffer: direction row4, light projection rows14-17, fog illumination row18.
 // Same directional color/intensity as surfaces, with an explicit fog light multiplier.
 cbuffer FogSceneLight : register(b1)
 {
     float4 fog_direction_to_light : packoffset(c4); // World-space, toward the source.
+    float4 light_view_projection_row0 : packoffset(c14);
+    float4 light_view_projection_row1 : packoffset(c15);
+    float4 light_view_projection_row2 : packoffset(c16);
+    float4 light_view_projection_row3 : packoffset(c17);
     float4 fog_directional_light : packoffset(c18); // A = intensity * fog multiplier (F8/F9).
 };
+
+// Adapted from scene.hlsl: the same geometric visibility query at a fog position.
+float directional_shadow_visibility(float3 world_position)
+{
+    const float4 position_world = float4(world_position, 1.0);
+    const float4 position_light_clip = float4(
+        dot(light_view_projection_row0, position_world),
+        dot(light_view_projection_row1, position_world),
+        dot(light_view_projection_row2, position_world),
+        dot(light_view_projection_row3, position_world));
+    const float3 position_light_ndc = position_light_clip.xyz / position_light_clip.w;
+    const float2 shadow_uv = float2(
+        position_light_ndc.x * 0.5 + 0.5,
+        0.5 - position_light_ndc.y * 0.5);
+    const float receiver_depth = position_light_ndc.z;
+
+    // Outside the finite shadow map, occlusion is unknown; retain the lit fallback.
+    if (any(shadow_uv < 0.0) || any(shadow_uv > 1.0) ||
+        receiver_depth < 0.0 || receiver_depth > 1.0)
+        return 1.0;
+
+    const float shadow_bias = 0.0025;
+    uint width, height;
+    directional_shadow_map.GetDimensions(width, height);
+    const float2 texel_size = 1.0 / float2(width, height);
+    float accumulated_visibility = 0.0;
+    for (int y = -2; y <= 2; ++y)
+    {
+        for (int x = -2; x <= 2; ++x)
+        {
+            const float2 sample_uv = shadow_uv + float2(x, y) * texel_size;
+            const float sample_visibility = directional_shadow_map.SampleCmpLevelZero(
+                shadow_point_sampler, sample_uv, receiver_depth - shadow_bias);
+            accumulated_visibility += sample_visibility;
+        }
+    }
+    return accumulated_visibility / 25.0;
+}
 
 cbuffer FogOpticsSettings : register(b6)
 {
@@ -222,7 +268,10 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
         
         float t = fog_transmittance(density * step_length);
         
+        float shaft_visibility = directional_shadow_visibility(world_pos);
+ 
         float3 local_added = source_color * (1 - t); //added fron this segment only
+        local_added *= shaft_visibility;
         float3 contribution_at_camera = local_added * result.transmittance; //accumulated
         /*total = C × [(1 - tA) + tA × (1 - tB)]
               = C × [1 - tA + tA - tA × tB]
