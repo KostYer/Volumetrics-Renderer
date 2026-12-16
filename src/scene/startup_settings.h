@@ -18,6 +18,8 @@ struct SceneDefaults
     std::optional<CameraState> camera;
     // Azimuth from +Z toward +X; elevation above the XZ plane, in degrees.
     std::optional<std::array<float, 2>> directional_light_angles;
+    // Linear HDR RGB; absent keeps the renderer's existing gray background.
+    std::optional<std::array<float, 3>> background_color;
 };
 
 // Optional scene_<number>.ini beside the GLB. Missing files keep automatic framing.

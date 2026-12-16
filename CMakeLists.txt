@@ -151,7 +151,7 @@ if(BUILD_TESTING)
     vr_configure_target(window_resize_tests)
     add_test(NAME window_resize COMMAND window_resize_tests)
     if(VR_ENABLE_GPU_TESTS)
-        add_executable(renderer_smoke tests/renderer_smoke.cpp tests/fog_shadow_reference.cpp)
+        add_executable(renderer_smoke tests/renderer_smoke.cpp tests/fog_shadow_reference.cpp tests/shafts_scene_smoke.cpp)
         # The independent full-image CPU shadow quadrature is numerical reference work.
         # Optimize that translation unit so debug GPU checks remain practical.
         if(MSVC)

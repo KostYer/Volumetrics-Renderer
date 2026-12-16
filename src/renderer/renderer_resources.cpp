@@ -9,6 +9,7 @@
 #include <limits>
 #include <iterator>
 #include <filesystem>
+#include <algorithm>
 
 namespace vr
 {
@@ -51,7 +52,10 @@ void Renderer::create_scene_mesh_resources()
         static_cast<float>(current_width_) / static_cast<float>(current_height_));
     auto defaults_path = path;
     defaults_path.replace_extension(".ini");
-    scene_.apply_defaults(load_scene_defaults(defaults_path));
+    const auto defaults = load_scene_defaults(defaults_path);
+    scene_.apply_defaults(defaults);
+    if (defaults.background_color)
+        std::copy(defaults.background_color->begin(), defaults.background_color->end(), clear_color_);
     pending_images_ = std::move(imported.images);
 }
 

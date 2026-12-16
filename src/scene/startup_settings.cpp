@@ -95,15 +95,17 @@ SceneDefaults load_scene_defaults(const std::filesystem::path& path)
         const bool position = key == "camera_position";
         const bool angles = key == "camera_angles";
         const bool light = key == "directional_light_angles";
-        if (!position && !angles && !light) fail("Unknown scene-default setting.");
+        const bool background = key == "background_color";
+        if (!position && !angles && !light && !background) fail("Unknown scene-default setting.");
         if ((position && has_position) || (angles && has_angles) ||
-            (light && defaults.directional_light_angles)) fail("Duplicate scene-default setting.");
+            (light && defaults.directional_light_angles) ||
+            (background && defaults.background_color)) fail("Duplicate scene-default setting.");
         std::string values(trim(text.substr(equals + 1)));
         std::replace(values.begin(), values.end(), ',', ' ');
         std::istringstream tokens(values);
         tokens.imbue(std::locale::classic());
         float numbers[3]{};
-        const int count = position ? 3 : 2;
+        const int count = position || background ? 3 : 2;
         for (int i = 0; i < count; ++i)
             if (!(tokens >> numbers[i]) || !std::isfinite(numbers[i])) fail("Expected finite numeric values.");
         std::string extra;
@@ -121,10 +123,16 @@ SceneDefaults load_scene_defaults(const std::filesystem::path& path)
             camera.pitch_radians = numbers[1] * radians_per_degree;
             has_angles = true;
         }
-        else
+        else if (light)
         {
             if (std::abs(numbers[1]) > 89.0f) fail("Light elevation must be between -89 and 89 degrees.");
             defaults.directional_light_angles = std::array<float, 2>{numbers[0], numbers[1]};
+        }
+        else
+        {
+            if (numbers[0] < 0 || numbers[1] < 0 || numbers[2] < 0)
+                fail("Background RGB must be non-negative linear values.");
+            defaults.background_color = std::array<float, 3>{numbers[0], numbers[1], numbers[2]};
         }
     }
     if (input.bad()) throw std::runtime_error("Error reading scene defaults: " + path.string());

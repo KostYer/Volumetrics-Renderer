@@ -11,14 +11,6 @@
 
 namespace vr
 {
-namespace
-{
-// Previous background, kept for easy restoration:
-// constexpr float clear_color[] = {0.85f, 0.85f, 0.85f, 1.0f};
-// Reference #3F3F3F after default Reinhard + sRGB output at exposure0.
-constexpr float clear_color[] = {0.052306545f, 0.052306545f, 0.052306545f, 1.0f};
-}
-
 bool Renderer::validate_debug_layer()
 {
     wait_for_gpu();
@@ -72,11 +64,12 @@ void Renderer::initialize(HWND window)
     timed("Swap chain", [&] { create_swap_chain_for_window(factory.Get(), window); });
     frame_index_ = swap_chain_->GetCurrentBackBufferIndex();
 
-    create_window_size_dependent_resources();
     create_command_recording_objects();
     timed("Shaders and pipelines", [&] { create_lit_mesh_pipeline(); });
     create_gpu_synchronization_objects();
     timed("Scene meshes", [&] { create_scene_mesh_resources(); });
+    // Scene defaults choose the clear color before target creation (and on resize).
+    create_window_size_dependent_resources();
     create_scene_draw_items();
     timed("Scene textures", [&] { create_scene_texture_resources(); }); // Color/depth must already exist.
     create_scene_constant_buffers();
@@ -245,8 +238,14 @@ void Renderer::render(const InputState& input)
     bool density_changed = false;
     if (input.density_frequency_key && !was_density_frequency_key_down_)
     {
-        density_frequency_ = density_frequency_ == 4.0f ? 8.0f
-            : density_frequency_ == 8.0f ? 2.0f : 4.0f;
+        if (density_uniform_)
+        {
+            density_uniform_ = false;
+            density_frequency_ = 4.0f;
+        }
+        else if (density_frequency_ == 4.0f) density_frequency_ = 8.0f;
+        else if (density_frequency_ == 8.0f) density_frequency_ = 2.0f;
+        else density_uniform_ = true;
         density_changed = true;
     }
     was_density_frequency_key_down_ = input.density_frequency_key;
@@ -317,7 +316,7 @@ void Renderer::render(const InputState& input)
     command_list_->OMSetRenderTargets(1, &scene_render_target_view, FALSE, &depth_stencil_view);
 
    
-    command_list_->ClearRenderTargetView(scene_render_target_view, clear_color, 0, nullptr);
+    command_list_->ClearRenderTargetView(scene_render_target_view, clear_color_, 0, nullptr);
     command_list_->ClearDepthStencilView(depth_stencil_view, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
 
     command_list_->SetGraphicsRootSignature(root_signature_.Get());
@@ -560,7 +559,7 @@ void Renderer::create_scene_color_target()
 
     D3D12_CLEAR_VALUE optimized_clear{};
     optimized_clear.Format = scene_color_format;
-    std::copy_n(clear_color, 4, optimized_clear.Color);
+    std::copy_n(clear_color_, 4, optimized_clear.Color);
    
 
     throw_if_failed(

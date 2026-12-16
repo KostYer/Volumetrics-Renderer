@@ -345,6 +345,15 @@ int main(int argc, char** argv)
             "Escaped fog marker was not recognized");
 
         // Exercise the new real scene's 32-bit path and image/material ownership.
+        const auto shafts_scene = vr::load_glb_scene(directory / "assets/scenes/scene_2.glb");
+        require(shafts_scene.meshes.size() == 7 && shafts_scene.fog_boxes.size() == 1,
+            "Shafts scene must contain seven surface meshes and one fog box");
+        require(shafts_scene.fog_boxes[0].name == "Cube.004",
+            "Shafts scene enclosing cube was not recognized as fog");
+        for (const auto& mesh : shafts_scene.meshes)
+            require(mesh.name != "Cube.004", "Shafts fog box reached surface/shadow geometry");
+        require(shafts_scene.bounds_min[0] > -20 && shafts_scene.bounds_max[0] < 20,
+            "Shafts fog marker must not expand geometry framing/shadow bounds");
         const auto import_start = std::chrono::steady_clock::now();
         const auto tree_scene = vr::load_glb_scene(directory / "assets/scenes/scene_1.glb");
         const auto import_end = std::chrono::steady_clock::now();

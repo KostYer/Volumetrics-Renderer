@@ -60,7 +60,7 @@ inline constexpr float fog_tile_length_world = 40.0f;
 
 // Artistic conversion from the non-PBR surface light's relative units to fog illumination.
 // Keep the normalized phase function intact; tune incident light instead.
-inline constexpr float default_fog_light_multiplier =  12.0f;//12.0f;
+inline constexpr float default_fog_light_multiplier =  1.0f;//12.0f;
 
 struct FogOpticsConstants
 {
@@ -83,7 +83,7 @@ static_assert(sizeof(DensitySliceConstants) == 16);
 static_assert(offsetof(DensitySliceConstants, fog_scroll_offset) == 8);
 static_assert(offsetof(DensitySliceConstants, tile_length_world) == 12);
 
-struct DrawConstants
+struct DrawConstantsa
 {
     float model[4][4];
     float color_tint[4];

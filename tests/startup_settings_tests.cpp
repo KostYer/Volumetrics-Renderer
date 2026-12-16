@@ -80,6 +80,15 @@ int main()
 
         const auto preset_path = scratch.path / "assets/scenes/scene_7.ini";
         require(!vr::load_scene_defaults(preset_path).camera, "Missing scene preset must preserve automatic framing");
+        require(!vr::load_scene_defaults(preset_path).background_color,
+            "Missing background must preserve existing scene color");
+        write_file(preset_path, "background_color = 0, 0, 0\n");
+        const auto black = vr::load_scene_defaults(preset_path);
+        require(black.background_color && *black.background_color == std::array<float, 3>{0, 0, 0} &&
+            !black.camera, "Background-only preset must not require a camera");
+        write_file(preset_path, "background_color = 0.1, 0.2, 2\n");
+        require((*vr::load_scene_defaults(preset_path).background_color)[2] == 2,
+            "Background must retain linear HDR values");
         write_file(preset_path, "camera_position = 25, 6, -6\ncamera_angles = -90, -5\n"
             "directional_light_angles = 45, 50\n");
         const auto preset = vr::load_scene_defaults(preset_path);
@@ -120,7 +129,10 @@ int main()
         for (const auto* invalid : {"camera_position = 1 2 3", "camera_angles = 0 0",
                  "camera_position = 1 2\ncamera_angles = 0 0", "camera_angles = 0 90",
                  "directional_light_angles = 0 90", "directional_light_angles = 0 30 extra",
-                 "directional_light_angles = 0 30\ndirectional_light_angles = 0 40", "unknown = 1"})
+                 "directional_light_angles = 0 30\ndirectional_light_angles = 0 40", "unknown = 1",
+                 "background_color = 0 0", "background_color = 0 0 0 1", "background_color = -1 0 0",
+                 "background_color = nan 0 0", "background_color = inf 0 0",
+                 "background_color = 0 0 0\nbackground_color = 1 1 1"})
         {
             write_file(preset_path, invalid);
             bool rejected = false;

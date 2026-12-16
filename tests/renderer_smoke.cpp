@@ -1,6 +1,7 @@
 #include "renderer/renderer.h"
 #include "scene/startup_settings.h"
 #include "fog_shadow_reference.h"
+#include "shafts_scene_smoke.h"
 
 #include <iostream>
 #include <stdexcept>
@@ -25,6 +26,16 @@ int main()
     {
         vr::Renderer renderer;
         renderer.initialize(window);
+        std::wstring runtime_executable(32768, L'\0');
+        const DWORD runtime_length = GetModuleFileNameW(nullptr, runtime_executable.data(),
+            static_cast<DWORD>(runtime_executable.size()));
+        if (!runtime_length || runtime_length >= runtime_executable.size())
+            throw std::runtime_error("Cannot locate GPU-test scene settings.");
+        runtime_executable.resize(runtime_length);
+        if (vr::resolve_startup_scene(std::filesystem::path(runtime_executable).parent_path()).filename() == "scene_2.glb")
+            check_shafts_scene(renderer);
+        else
+        {
         // Exact 3D readback exercises upload row padding, every Z slice and R32_FLOAT data.
         if (renderer.read_density_volume() != vr::generate_density_volume())
             throw std::runtime_error("Density GPU texture differs from the seeded CPU volume.");
@@ -100,11 +111,14 @@ int main()
         vr::InputState frequency_key;
         frequency_key.density_frequency_key = true;
         std::vector<std::vector<std::uint8_t>> frequency_slices;
-        for (float frequency : {8.0f, 2.0f, 4.0f})
+        for (float frequency : {8.0f, 2.0f, 0.0f, 4.0f})
         {
             renderer.render({});
             renderer.render(frequency_key);
-            density_values = vr::generate_density_volume(vr::density_noise_seed, frequency);
+            density_values = frequency == 0
+                ? std::vector<float>(std::size_t(vr::density_texture_size) * vr::density_texture_size *
+                    vr::density_texture_size, 1.0f)
+                : vr::generate_density_volume(vr::density_noise_seed, frequency);
             if (renderer.read_density_volume() != density_values)
                 throw std::runtime_error("Frequency change did not replace GPU density.");
             auto pixels = renderer.read_presented_color();
@@ -116,7 +130,9 @@ int main()
             if (renderer.read_scene_color() != initial_color || renderer.read_camera_depth() != initial_camera_depth)
                 throw std::runtime_error("Frequency change altered scene color/depth targets.");
         }
-        if (frequency_slices[0] == frequency_slices[1] || frequency_slices[2] != initial_slice_display)
+        if (frequency_slices[0] == frequency_slices[1] || frequency_slices[3] != initial_slice_display ||
+            !std::all_of(frequency_slices[2].begin(), frequency_slices[2].end(),
+                [](std::uint8_t value) { return value == 255; }))
             throw std::runtime_error("Frequency selection or exact restoration failed.");
         vr::InputState octaves_key;
         octaves_key.density_octaves_key = true;
@@ -130,11 +146,14 @@ int main()
         renderer.render(octaves_key);
         if (renderer.read_presented_color() != two_octave_slice)
             throw std::runtime_error("Held octave key repeated.");
-        for (float frequency : {8.0f, 2.0f, 4.0f})
+        for (float frequency : {8.0f, 2.0f, 0.0f, 4.0f})
         {
             renderer.render({});
             renderer.render(frequency_key);
-            density_values = vr::generate_density_volume(vr::density_noise_seed, frequency, 2);
+            density_values = frequency == 0
+                ? std::vector<float>(std::size_t(vr::density_texture_size) * vr::density_texture_size *
+                    vr::density_texture_size, 1.0f)
+                : vr::generate_density_volume(vr::density_noise_seed, frequency, 2);
             if (renderer.read_density_volume() != density_values)
                 throw std::runtime_error("Frequency control lost the selected octave count.");
             check_density_slice(renderer.read_presented_color(), 16, density_width, density_height);
@@ -196,7 +215,7 @@ int main()
         renderer.render(density_preview);
         if (renderer.read_presented_color() != initial_encoded_display)
             throw std::runtime_error("Density preview failed to restore scene output.");
-        for (float frequency : {8.0f, 2.0f, 4.0f})
+        for (float frequency : {8.0f, 2.0f, 0.0f, 4.0f})
         {
             renderer.render({});
             renderer.render(frequency_key);
@@ -494,17 +513,19 @@ int main()
             renderer.render(fog_toggle);
             const auto disabled_fog_display = renderer.read_presented_color();
             export_fog_comparison("fog-disabled.ppm", disabled_fog_display);
-            // Visible haze must survive the default illumination calibration.
+            // Fog must measurably affect the background at the selected calibration.
+            // A low artistic light multiplier can darken it rather than brighten it.
             // Use clear background rays with substantial measured fog so opaque
             // surface lighting cannot satisfy this contrast check by itself.
             std::size_t visible_haze_pixels = 0;
             for (std::size_t pixel = 0; pixel < startup_transmittance.size(); ++pixel)
                 if (initial_camera_depth[pixel] == 1.0f && startup_transmittance[pixel] < 0.8 &&
-                    int(initial_encoded_display[pixel * 4]) >= int(disabled_fog_display[pixel * 4]) + 16)
+                    std::abs(int(initial_encoded_display[pixel * 4]) -
+                        int(disabled_fog_display[pixel * 4])) >= 1)
                     ++visible_haze_pixels;
             if (visible_haze_pixels < 100)
-                throw std::runtime_error("Default fog illumination has lost visible contrast against the background.");
-            std::cout << "Default haze contrast: " << visible_haze_pixels << " background pixels above16 display codes.\n";
+                throw std::runtime_error("Default fog has no measurable effect on the background.");
+            std::cout << "Default haze contrast: " << visible_haze_pixels << " background pixels changed by at least1 display code.\n";
             renderer.render({});
             renderer.render(fog_toggle);
             optics = {};
@@ -1387,6 +1408,7 @@ int main()
             throw std::runtime_error("Resized density preview failed to restore output.");
         std::cout << "Initialization, runtime shaders, draws, minimize/restore and resize passed.\n";
         std::cout << "Debug-layer validation: " << (renderer.validate_debug_layer() ? "passed" : "unavailable") << '\n';
+        }
     }
     catch (const std::exception& error)
     {

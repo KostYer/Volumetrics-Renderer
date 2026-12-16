@@ -7,8 +7,12 @@ namespace vr
 {
 void Renderer::create_density_texture()
 {
-    const auto density = generate_density_volume(density_noise_seed, density_frequency_, density_octave_count_);
-    // A noise setting change replaces the resource and its SRV: finish all readers first.
+    // Reuse the shared texture so camera rays, light rays and N all see the same field.
+    // Raw1 also remains1 after the existing density threshold/remapping.
+    const auto density = density_uniform_
+        ? std::vector<float>(std::size_t(density_texture_size) * density_texture_size * density_texture_size, 1.0f)
+        : generate_density_volume(density_noise_seed, density_frequency_, density_octave_count_);
+    // A density mode/setting change replaces the resource and its SRV: finish all readers first.
     if (density_texture_) wait_for_gpu();
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE3D;

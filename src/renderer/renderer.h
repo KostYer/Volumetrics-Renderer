@@ -47,6 +47,7 @@ private:
     UINT density_srv_index_ = 0;
     UINT density_slice_index_ = density_texture_size / 2;
     float density_frequency_ = density_noise_frequency;
+    bool density_uniform_ = false; // F adds a constant-density mode after noise frequency2.
     bool was_density_frequency_key_down_ = false;
     std::uint32_t density_octave_count_ = 1;
     bool was_density_octaves_key_down_ = false;
@@ -150,6 +151,8 @@ private:
     std::array<ComPtr<ID3D12Resource>, frame_count> render_targets_;
     ComPtr<ID3D12Resource> depth_stencil_;
     ComPtr<ID3D12Resource> scene_color_;
+    // Existing #3F3F3F display gray unless overridden by the scene's INI.
+    float clear_color_[4] = {0.052306545f, 0.052306545f, 0.052306545f, 1.0f};
     std::array<FrameResources, frame_count> frame_resources_;
     ComPtr<ID3D12GraphicsCommandList> command_list_;
     ComPtr<ID3D12RootSignature> root_signature_;
