@@ -7,7 +7,7 @@ namespace vr
 // Absolute edits are consumed once, unlike held shortcut keys.
 struct PanelEdits
 {
-    std::optional<float> extinction, albedo, phase, gain;
+    std::optional<float> extinction, albedo, phase, gain, visibility_exponent;
     std::optional<float> azimuth, elevation, intensity, ambient, exposure;
     std::optional<unsigned> slice;
 };

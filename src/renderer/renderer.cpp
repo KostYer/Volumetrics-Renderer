@@ -187,7 +187,8 @@ PanelValues Renderer::panel_values() const
     const auto& d = light.direction_to_light;
     constexpr float degrees = 180.0f / std::numbers::pi_v<float>;
     return {fog_optics_.extinction_per_world_unit, fog_optics_.scattering_albedo,
-        fog_optics_.phase_g, fog_light_multiplier_, std::atan2(d[0], d[2]) * degrees,
+        fog_optics_.phase_g, fog_light_multiplier_, fog_visibility_exponent_,
+        std::atan2(d[0], d[2]) * degrees,
         std::atan2(d[1], std::hypot(d[0], d[2])) * degrees, light.intensity,
         scene_.ambient_light_intensity(), scene_.exposure_stops(), density_slice_index_,
         density_uniform_ ? 0u : static_cast<unsigned>(density_frequency_), density_octave_count_,
@@ -212,6 +213,8 @@ void Renderer::render(const InputState& input)
     if (edit.albedo) fog_optics_.scattering_albedo = std::clamp(*edit.albedo, 0.0f, 1.0f);
     if (edit.phase) fog_optics_.phase_g = std::clamp(*edit.phase, -0.8f, 0.8f);
     if (edit.gain) fog_light_multiplier_ = std::clamp(*edit.gain, 0.0f, 48.0f);
+    if (edit.visibility_exponent && std::isfinite(*edit.visibility_exponent))
+        fog_visibility_exponent_ = std::clamp(*edit.visibility_exponent, 1.0f, 8.0f);
     if (edit.slice) density_slice_index_ = std::min<unsigned>(*edit.slice, density_texture_size - 1);
     if (std::isfinite(input.delta_seconds) && input.delta_seconds > 0.0f)
     {
@@ -240,6 +243,7 @@ void Renderer::render(const InputState& input)
     {
         fog_optics_ = {};
         fog_light_multiplier_ = default_fog_light_multiplier;
+        fog_visibility_exponent_ = 1.0f;
     }
     if (input.fog_animation_key && !was_fog_animation_key_down_)
         fog_animation_enabled_ = !fog_animation_enabled_;

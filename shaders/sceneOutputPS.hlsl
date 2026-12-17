@@ -22,6 +22,7 @@ cbuffer FogSceneLight : register(b1)
     float4 light_view_projection_row2 : packoffset(c16);
     float4 light_view_projection_row3 : packoffset(c17);
     float4 fog_directional_light : packoffset(c18); // A = intensity * fog multiplier (F8/F9).
+    float fog_visibility_exponent : packoffset(c19.x);
 };
 
 // Adapted from scene.hlsl: the same geometric visibility query at a fog position.
@@ -300,7 +301,8 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
         float t = fog_transmittance(density * step_length);
         
         float shaft_visibility = directional_shadow_visibility(world_pos);
-        float dir_light_transmittance = fog_light_transmittance(world_pos); // we dimm the dir light that existed before the sample;
+        shaft_visibility = pow(shaft_visibility, fog_visibility_exponent);
+        float dir_light_transmittance = fog_light_transmittance(world_pos); // we dim the dir light that existed before the sample;
         float3 local_added = source_color * (1 - t); //added fron this segment only
         local_added *= shaft_visibility * dir_light_transmittance;
         // 8.6 learner-owned: apply fog_light_transmittance(world_pos) here.

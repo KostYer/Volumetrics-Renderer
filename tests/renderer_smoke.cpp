@@ -10,7 +10,57 @@
 #include <fstream>
 #include <string>
 
-int main()
+static void check_visibility_contrast(vr::Renderer& renderer)
+{
+    vr::InputState cycle;
+    cycle.density_frequency_key = true;
+    for (int i = 0; i < 3; ++i)
+    {
+        renderer.render(cycle);
+        renderer.render({});
+    }
+    if (renderer.panel_values().frequency != 0) throw std::runtime_error("Expected uniform fog.");
+    vr::InputState setup;
+    setup.edits.azimuth = -158.0f;
+    setup.edits.elevation = 23.0f;
+    setup.edits.visibility_exponent = 1.0f;
+    renderer.render(setup);
+    const auto baseline = renderer.read_presented_color();
+    const auto source = renderer.read_scene_color();
+    const auto depth = renderer.read_camera_depth();
+    vr::InputState toggle;
+    toggle.fog_interval_preview_key = true;
+    renderer.render(toggle);
+    const auto transmission = renderer.read_presented_color();
+    vr::InputState contrast;
+    contrast.edits.visibility_exponent = 4.0f;
+    renderer.render(contrast);
+    if (!renderer.panel_values().transmission || renderer.read_presented_color() != transmission)
+        throw std::runtime_error("Visibility contrast changed transmission.");
+    renderer.render(toggle);
+    const auto adjusted = renderer.read_presented_color();
+    if (renderer.panel_values().transmission || renderer.read_scene_color() != source ||
+        renderer.read_camera_depth() != depth || adjusted.size() != baseline.size())
+        throw std::runtime_error("Visibility contrast changed the surface pass or output mode.");
+    int max_drop = 0;
+    std::size_t darker = 0;
+    for (std::size_t i = 0; i < baseline.size(); i += 4)
+    {
+        int drop = 0;
+        for (std::size_t c = i; c < i + 3; ++c)
+        {
+            if (adjusted[c] > baseline[c]) throw std::runtime_error("Contrast brightened a channel.");
+            drop = std::max(drop, int(baseline[c]) - int(adjusted[c]));
+        }
+        if (drop > 0) ++darker;
+        max_drop = std::max(max_drop, drop);
+    }
+    std::cout << darker << '/' << baseline.size() / 4 << " pixels darker; maximum channel drop " << max_drop << '\n';
+    renderer.render(setup);
+    if (renderer.read_presented_color() != baseline) throw std::runtime_error("Baseline not restored.");
+}
+
+int main(int argc, char** argv)
 {
     const HINSTANCE instance = GetModuleHandle(nullptr);
     WNDCLASSA window_class{};
@@ -26,9 +76,17 @@ int main()
     {
         vr::Renderer renderer;
         renderer.initialize(window);
+        if (argc == 2 && std::string(argv[1]) == "--visibility-contrast")
+        {
+            check_visibility_contrast(renderer);
+            renderer.validate_debug_layer();
+        }
+        else
+        {
         const auto initial = renderer.panel_values();
         vr::InputState panel;
         panel.edits.gain = 4.0f;
+        panel.edits.visibility_exponent = 3.0f;
         panel.edits.phase = 0.25f;
         panel.edits.exposure = 2.0f;
         panel.edits.intensity = 0.5f;
@@ -36,9 +94,11 @@ int main()
         panel.edits.elevation = 15.0f;
         renderer.render(panel);
         const auto edited = renderer.panel_values();
-        if (edited.gain != 4 || edited.phase != 0.25f || edited.exposure != 2 ||
+        if (initial.visibility_exponent != 1 || edited.visibility_exponent != 3 ||
+            edited.gain != 4 || edited.phase != 0.25f || edited.exposure != 2 ||
             std::abs(edited.azimuth - 45) > 0.001f || std::abs(edited.elevation - 15) > 0.001f ||
-            renderer.diagnostic_frame_constants().fog_direct_light[3] != 2.0f)
+            renderer.diagnostic_frame_constants().fog_direct_light[3] != 2.0f ||
+            renderer.diagnostic_frame_constants().fog_visibility_exponent != 3.0f)
             throw std::runtime_error("Panel edits did not reach the frame settings.");
         vr::InputState shortcut;
         shortcut.fog_light_up = true;
@@ -48,7 +108,9 @@ int main()
         vr::InputState panel_reset;
         panel_reset.reset_light = panel_reset.reset_exposure = panel_reset.reset_fog_optics = true;
         renderer.render(panel_reset);
-        if (!(renderer.panel_values() == initial)) throw std::runtime_error("Panel reset mismatch.");
+        if (!(renderer.panel_values() == initial) ||
+            renderer.diagnostic_frame_constants().fog_visibility_exponent != 1.0f)
+            throw std::runtime_error("Panel reset mismatch.");
         std::wstring runtime_executable(32768, L'\0');
         const DWORD runtime_length = GetModuleFileNameW(nullptr, runtime_executable.data(),
             static_cast<DWORD>(runtime_executable.size()));
@@ -1431,6 +1493,7 @@ int main()
             throw std::runtime_error("Resized density preview failed to restore output.");
         std::cout << "Initialization, runtime shaders, draws, minimize/restore and resize passed.\n";
         std::cout << "Debug-layer validation: " << (renderer.validate_debug_layer() ? "passed" : "unavailable") << '\n';
+        }
         }
     }
     catch (const std::exception& error)

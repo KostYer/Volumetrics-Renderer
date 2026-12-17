@@ -31,6 +31,7 @@ constexpr Row fog[]{
     {"Scattering albedo", {}, {}, &Values::albedo, &PanelEdits::albedo, 0, 1, 100},
     {"Phase  /  g", {}, {}, &Values::phase, &PanelEdits::phase, -.8f, .8f, 160},
     {"Light gain", {}, {}, &Values::gain, &PanelEdits::gain, 0, 48, 480, "%.1f"},
+    {"Visibility contrast", {}, {}, &Values::visibility_exponent, &PanelEdits::visibility_exponent, 1, 8, 70, "%.1f"},
     {"Reset fog optics", &InputState::reset_fog_optics},
     {"Density", &InputState::density_frequency_key},
     {"Noise octaves", &InputState::density_octaves_key},

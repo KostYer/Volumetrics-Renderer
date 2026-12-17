@@ -112,6 +112,8 @@ struct FrameShaderConstants
     float spot_cone[4];
     float light_view_projection[4][4];
     float fog_direct_light[4]; // RGB = directional color, A = intensity * fog light multiplier.
+    float fog_visibility_exponent;
+    float fog_frame_padding[3]; // Finish the 16-byte HLSL constant row.
 };
 
 static_assert(std::is_standard_layout_v<FrameShaderConstants>);
@@ -124,7 +126,8 @@ static_assert(offsetof(FrameShaderConstants, spot_light) == 192);
 static_assert(offsetof(FrameShaderConstants, spot_cone) == 208);
 static_assert(offsetof(FrameShaderConstants, light_view_projection) == 224);
 static_assert(offsetof(FrameShaderConstants, fog_direct_light) == 288);
-static_assert(sizeof(FrameShaderConstants) == 304);
+static_assert(offsetof(FrameShaderConstants, fog_visibility_exponent) == 304);
+static_assert(sizeof(FrameShaderConstants) == 320);
 
 struct MeshGeometry
 {

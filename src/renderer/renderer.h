@@ -12,7 +12,7 @@ namespace vr
 {
 struct PanelValues
 {
-    float extinction, albedo, phase, gain;
+    float extinction, albedo, phase, gain, visibility_exponent;
     float azimuth, elevation, intensity, ambient, exposure;
     unsigned slice, frequency, octaves;
     bool animation, point, spot, culling, grayscale, tone, encoding;
@@ -67,6 +67,7 @@ private:
     bool was_fog_animation_key_down_ = false;
     FogOpticsConstants fog_optics_{};
     float fog_light_multiplier_ = default_fog_light_multiplier;
+    float fog_visibility_exponent_ = 1.0f;
     bool density_slice_preview_enabled_ = false;
     bool was_density_slice_key_down_ = false;
     bool was_density_slice_previous_down_ = false;
