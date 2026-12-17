@@ -7,6 +7,25 @@
 
 namespace vr
 {
+Mat4 make_spot_shadow_matrix(const float (&position)[3], const float (&direction)[3],
+    float outer_half_angle_degrees, float range)
+{
+    using namespace DirectX;
+    const XMVECTOR eye = XMVectorSet(position[0], position[1], position[2], 1);
+    const XMVECTOR forward = XMVector3Normalize(XMVectorSet(direction[0], direction[1], direction[2], 0));
+    const XMVECTOR up = std::abs(XMVectorGetY(forward)) > 0.99f
+        ? XMVectorSet(0, 0, 1, 0) : XMVectorSet(0, 1, 0, 0);
+    const XMMATRIX view = XMMatrixLookToLH(eye, forward, up);
+    const XMMATRIX projection = XMMatrixPerspectiveFovLH(
+        outer_half_angle_degrees * (2.0f * std::numbers::pi_v<float> / 180.0f), 1.0f, 0.1f, range);
+    XMFLOAT4X4 rows;
+    XMStoreFloat4x4(&rows, XMMatrixTranspose(view * projection));
+    Mat4 result{};
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c) result.m[r][c] = rows.m[r][c];
+    return result;
+}
+
 Mat4 make_directional_shadow_matrix(const float (&bounds_min)[3],
     const float (&bounds_max)[3], const float (&direction_to_light)[3])
 {

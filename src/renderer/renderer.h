@@ -15,7 +15,15 @@ namespace vr
 class Renderer
 {
 public:
-    Renderer() = default;
+    // Interactive startup uses authored lighting presets; regression fixtures retain mode0.
+    explicit Renderer(bool use_scene_lighting = false) : use_scene_lighting_(use_scene_lighting)
+    {
+        if (use_scene_lighting)
+        {
+            density_uniform_ = true;
+            density_frequency_ = 2.0f; // Next F returns to noise4.
+        }
+    }
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
     Renderer(Renderer&&) = delete;
@@ -25,11 +33,14 @@ public:
     // Complete initial GPU drawing before revealing the startup window.
     void render_first_frame();
     void render(const InputState& input);
+    std::uint32_t shaft_experiment_mode() const { return shaft_experiment_mode_; }
+    const char* shaft_experiment_title() const;
     void resize(UINT width, UINT height);
     // Returns false when the debug layer is unavailable; throws on recorded errors.
     bool validate_debug_layer();
     // Diagnostic readback; waits for the GPU. Not used by the interactive render loop.
     std::vector<float> read_shadow_depth();
+    std::vector<float> read_spot_shadow_depth();
     std::vector<float> read_camera_depth();
     std::vector<float> read_density_volume();
     // CPU snapshot for independent diagnostic references; does not execute a shader.
@@ -42,6 +53,20 @@ public:
     std::vector<std::uint8_t> read_presented_color();
 
 private:
+    bool use_scene_lighting_ = false;
+    std::uint32_t shaft_experiment_mode_ = 0;
+    std::array<float, 3> ray_color_{1.0f, 1.0f, 1.0f};
+    float ray_softness_ = 0.0f;
+    float ray_width_ = 1.0f;
+    std::array<float, 2> ray_falloff_{1.0f, 1.0f};
+    std::array<float, 4> ray_glow_{};
+    bool was_shaft_experiment_key_down_ = false;
+    SpotLight experiment_spot_{};
+    SpotLight default_experiment_spot_{};
+    bool was_experiment_spot_key_down_ = false;
+    bool spot_shadows_enabled_ = true;
+    bool was_spot_shadow_key_down_ = false;
+    void update_spot_experiment(const InputState& input);
     void create_density_texture();
     ComPtr<ID3D12Resource> density_texture_;
     UINT density_srv_index_ = 0;
@@ -75,10 +100,11 @@ private:
     ComPtr<ID3D12PipelineState> copy_pipeline_state_;
     ComPtr<ID3D12PipelineState> camera_depth_preview_pipeline_state_;
     void create_shadow_resources();
-    void render_shadow_depth();
+    void render_shadow_depth(bool spotlight = false);
     void draw_shadow_preview(D3D12_CPU_DESCRIPTOR_HANDLE target);
     static constexpr UINT shadow_map_size = 2048;
     ComPtr<ID3D12Resource> shadow_depth_;
+    ComPtr<ID3D12Resource> spot_shadow_depth_;
     ComPtr<ID3D12DescriptorHeap> shadow_dsv_heap_;
     ComPtr<ID3D12PipelineState> shadow_pipeline_state_;
     ComPtr<ID3D12PipelineState> shadow_preview_pipeline_state_;

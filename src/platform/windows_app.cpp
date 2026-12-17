@@ -87,6 +87,8 @@ InputState poll_input(HWND window, WindowState& state)
     input.fog_phase_up = is_key_down(VK_F7);
     input.fog_light_down = is_key_down(VK_F8);
     input.fog_light_up = is_key_down(VK_F9);
+    input.shaft_experiment_key = is_key_down(VK_F10);
+    input.spot_shadow_key = is_key_down(VK_F11);
     input.density_slice_previous = is_key_down(VK_OEM_4); // [
     input.density_slice_next = is_key_down(VK_OEM_6); // ]
     input.exposure_down = is_key_down('1');
@@ -176,7 +178,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, PSTR command
 
     try
     {
-        Renderer renderer;
+        Renderer renderer(true); // Use the selected scene's authored lighting setup.
         WindowState app_state;
         WindowOwner owned_window;
         const char class_name[] = "VolumetricsRendererWindow";
@@ -257,7 +259,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, PSTR command
         GetClientRect(window, &client);
         renderer.resize(static_cast<UINT>(client.right), static_cast<UINT>(client.bottom));
         renderer.render_first_frame();
-        SetWindowTextA(window, "Volumetrics Renderer");
+        SetWindowTextA(window, renderer.shaft_experiment_title());
         ShowWindow(window, show_command);
 
         using FrameClock = std::chrono::steady_clock;
@@ -280,7 +282,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, PSTR command
                 InputState input = poll_input(window, app_state);
                 // Discard excess time after a long stall (e.g. a debugger stop).
                 input.delta_seconds = (std::min)(elapsed_seconds, 0.1f);
+                const auto previous_mode = renderer.shaft_experiment_mode();
                 renderer.render(input);
+                if (previous_mode != renderer.shaft_experiment_mode())
+                    SetWindowTextA(window, renderer.shaft_experiment_title());
             }
         }
 

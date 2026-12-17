@@ -113,7 +113,7 @@ void check_successful_startup(const std::filesystem::path& executable)
         check_responsive(window);
         if (IsWindowVisible(window))
         {
-            require(title(window) == "Volumetrics Renderer", "Window shown while still loading.");
+            require(title(window).starts_with("Volumetrics Renderer - F10:"), "Window shown while still loading.");
             ready = true;
             break;
         }

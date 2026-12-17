@@ -29,6 +29,7 @@ struct SpotLight
     // Half-angles measured from the beam axis; require 0 <= inner < outer < 90.
     float inner_angle_degrees = 20.0f;
     float outer_angle_degrees = 35.0f;
+    float range = 40.0f; // Spotlight shadow/fog extent; older surface lessons use no range cutoff.
     bool enabled = false;
 };
 }

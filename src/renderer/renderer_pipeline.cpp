@@ -150,6 +150,7 @@ void Renderer::create_lit_mesh_pipeline()
     normal_sampler_range.BaseShaderRegister = 4;
     D3D12_DESCRIPTOR_RANGE density_range = srv_range;
     density_range.BaseShaderRegister = 5;
+    density_range.NumDescriptors = 2; // t5 density, t6 spotlight shadow; no extra root DWORD.
     D3D12_ROOT_PARAMETER root_parameters[16]{};
     root_parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     root_parameters[0].Descriptor.ShaderRegister = 0;

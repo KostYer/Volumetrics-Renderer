@@ -34,11 +34,13 @@ struct CameraRayConstants
     float padding;
     float depth_projection_a;
     float depth_projection_b;
-    float depth_padding[2];
+    std::uint32_t shaft_experiment_mode = 0;
+    float shaft_foreground_cutoff = 10.0f;
 };
 static_assert(std::is_standard_layout_v<CameraRayConstants>);
 static_assert(sizeof(CameraRayConstants) == 80);
 static_assert(offsetof(CameraRayConstants, depth_projection_a) == 64);
+static_assert(offsetof(CameraRayConstants, shaft_experiment_mode) == 72);
 static_assert(offsetof(CameraRayConstants, camera_world_right) == 16);
 static_assert(offsetof(CameraRayConstants, camera_world_up) == 32);
 static_assert(offsetof(CameraRayConstants, camera_world_forward) == 48);
@@ -83,7 +85,7 @@ static_assert(sizeof(DensitySliceConstants) == 16);
 static_assert(offsetof(DensitySliceConstants, fog_scroll_offset) == 8);
 static_assert(offsetof(DensitySliceConstants, tile_length_world) == 12);
 
-struct DrawConstantsa
+struct DrawConstants
 {
     float model[4][4];
     float color_tint[4];
@@ -112,6 +114,9 @@ struct FrameShaderConstants
     float spot_cone[4];
     float light_view_projection[4][4];
     float fog_direct_light[4]; // RGB = directional color, A = intensity * fog light multiplier.
+    float spot_view_projection[4][4];
+    float fog_spot_settings[4]; // XY: spot gain/shadows or canopy height/ground gain. ZW: softness/width.
+    float canopy_glow[4]; // Sun-facing center XYZ, gain.
 };
 
 static_assert(std::is_standard_layout_v<FrameShaderConstants>);
@@ -124,7 +129,10 @@ static_assert(offsetof(FrameShaderConstants, spot_light) == 192);
 static_assert(offsetof(FrameShaderConstants, spot_cone) == 208);
 static_assert(offsetof(FrameShaderConstants, light_view_projection) == 224);
 static_assert(offsetof(FrameShaderConstants, fog_direct_light) == 288);
-static_assert(sizeof(FrameShaderConstants) == 304);
+static_assert(offsetof(FrameShaderConstants, spot_view_projection) == 304);
+static_assert(offsetof(FrameShaderConstants, fog_spot_settings) == 368);
+static_assert(offsetof(FrameShaderConstants, canopy_glow) == 384);
+static_assert(sizeof(FrameShaderConstants) == 400);
 
 struct MeshGeometry
 {

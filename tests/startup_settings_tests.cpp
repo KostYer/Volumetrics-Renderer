@@ -82,6 +82,17 @@ int main()
         require(!vr::load_scene_defaults(preset_path).camera, "Missing scene preset must preserve automatic framing");
         require(!vr::load_scene_defaults(preset_path).background_color,
             "Missing background must preserve existing scene color");
+        write_file(preset_path, "ray_color = 1.5, 0.75, 0.25\n");
+        require(vr::load_scene_defaults(preset_path).ray_color == std::array<float, 3>{1.5f, 0.75f, 0.25f},
+            "Ray tint must retain linear HDR values");
+        write_file(preset_path, "ray_softness = 7\nray_width = 1.6\nray_falloff = 6, 0.45\n");
+        const auto rays = vr::load_scene_defaults(preset_path);
+        require(rays.ray_softness == 7.0f && rays.ray_width == 1.6f, "Canopy shape preset");
+        require(rays.ray_falloff == std::array<float, 2>{6.0f, 0.45f}, "Canopy falloff preset");
+        require(!rays.ray_glow, "Glow must be opt-in");
+        write_file(preset_path, "ray_glow = -3, 8, -2, 12\n");
+        require(vr::load_scene_defaults(preset_path).ray_glow == std::array<float, 4>{-3, 8, -2, 12},
+            "Glow anchor and gain must load without a spotlight");
         write_file(preset_path, "background_color = 0, 0, 0\n");
         const auto black = vr::load_scene_defaults(preset_path);
         require(black.background_color && *black.background_color == std::array<float, 3>{0, 0, 0} &&
@@ -126,13 +137,31 @@ int main()
             restored.pitch_radians == expected_camera.pitch_radians, "R did not restore scene camera orientation");
         require(!scene.point_light().enabled && !scene.spot_light().enabled,
             "Scene defaults must keep local lights disabled");
+        write_file(preset_path, "spot_position = 10 16 5\nspot_direction = -12 -14 -11\n"
+            "spot_color = 1 1 1\nspot_settings = 220 23 32 45\n");
+        const auto spot_preset = vr::load_scene_defaults(preset_path);
+        require(spot_preset.spotlight && spot_preset.spotlight->enabled &&
+            spot_preset.spotlight->range == 45 && spot_preset.spotlight->intensity == 220,
+            "Spotlight preset did not retain range/intensity/enabled state");
+        const auto& spot_direction = spot_preset.spotlight->direction_world;
+        require(std::abs(std::hypot(spot_direction[0], spot_direction[1], spot_direction[2]) - 1.0f) < 0.0001f,
+            "Spotlight preset direction was not normalized");
         for (const auto* invalid : {"camera_position = 1 2 3", "camera_angles = 0 0",
                  "camera_position = 1 2\ncamera_angles = 0 0", "camera_angles = 0 90",
                  "directional_light_angles = 0 90", "directional_light_angles = 0 30 extra",
                  "directional_light_angles = 0 30\ndirectional_light_angles = 0 40", "unknown = 1",
                  "background_color = 0 0", "background_color = 0 0 0 1", "background_color = -1 0 0",
                  "background_color = nan 0 0", "background_color = inf 0 0",
-                 "background_color = 0 0 0\nbackground_color = 1 1 1"})
+                 "ray_color = -1 1 1", "ray_color = 1 1", "ray_color = 1 1 1\nray_color = 0 0 0",
+                 "ray_softness = -1", "ray_softness = 17", "ray_softness = 0\nray_softness = 1",
+                 "ray_width = 0", "ray_width = 3.1", "ray_width = 1 2", "ray_width = 1\nray_width = 2",
+                 "ray_falloff = 0 1", "ray_falloff = 6 -1", "ray_falloff = 6 1.1", "ray_falloff = 6",
+                 "ray_falloff = 6 0\nray_falloff = 6 1",
+                 "ray_glow = 0 1 2", "ray_glow = 0 1 2 -1", "ray_glow = 0 1 2 0\nray_glow = 0 1 2 1",
+                 "background_color = 0 0 0\nbackground_color = 1 1 1",
+                 "spot_position = 0 1 2", "spot_direction = 0 0 0", "spot_settings = 2 35 20 40",
+                 "spot_settings = 2 10 90 40", "spot_settings = 2 10 20 0",
+                 "spot_color = -1 1 1", "spot_position = 0 1 2\nspot_position = 0 1 2"})
         {
             write_file(preset_path, invalid);
             bool rejected = false;

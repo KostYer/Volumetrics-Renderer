@@ -48,14 +48,21 @@ cbuffer FrameConstants : register(b1)
     float4 spot_position_world;
     float4 spot_direction_world; // XYZ = source-to-scene beam axis, not surface-to-light.
     float4 spot_light; // RGB = color; A = strength before attenuation (0 when disabled).
-    float4 spot_cone; // X = cos(inner half-angle), Y = cos(outer half-angle); ZW unused.
+    float4 spot_cone; // XY=inner/outer cosine, Z=range; W=0 legacy,1 shadowed,2 unshadowed experiment.
     float4 light_view_projection_row0;
     float4 light_view_projection_row1;
     float4 light_view_projection_row2;
     float4 light_view_projection_row3;
+    float4 fog_directional_light;
+    float4 spot_view_projection_row0;
+    float4 spot_view_projection_row1;
+    float4 spot_view_projection_row2;
+    float4 spot_view_projection_row3;
+    float4 fog_spot_settings;
 };
 
 Texture2D<float> directional_shadow_map : register(t0);
+Texture2D<float> spot_shadow_map : register(t6);
 SamplerComparisonState  shadow_point_sampler : register(s1);
 Texture2D<float4> base_color_texture : register(t1);
 SamplerState material_sampler : register(s2);
@@ -65,6 +72,27 @@ SamplerState roughness_sampler : register(s3);
 
 Texture2D<float4> normal_texture : register(t4);
 SamplerState normal_sampler : register(s4);
+
+float spot_shadow_visibility(float3 world_position)
+{
+    // Bias in world units toward the source; perspective depth precision varies with distance.
+    const float3 toward_source = normalize(spot_position_world.xyz - world_position);
+    const float4 p = float4(world_position + toward_source * 0.025, 1.0);
+    const float4 clip = float4(dot(spot_view_projection_row0, p), dot(spot_view_projection_row1, p),
+        dot(spot_view_projection_row2, p), dot(spot_view_projection_row3, p));
+    if (clip.w <= 0.0) return 0.0;
+    const float3 ndc = clip.xyz / clip.w;
+    const float2 uv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if (any(uv < 0.0) || any(uv > 1.0) || ndc.z < 0.0 || ndc.z > 1.0) return 0.0;
+    uint width, height;
+    spot_shadow_map.GetDimensions(width, height);
+    float visibility = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+            visibility += spot_shadow_map.SampleCmpLevelZero(shadow_point_sampler,
+                uv + float2(x, y) / float2(width, height), ndc.z);
+    return visibility / 9.0;
+}
 
 PixelInput vertex_main(VertexInput input)
 {
@@ -350,6 +378,13 @@ float4 pixel_main(PixelInput input, bool front_face : SV_IsFrontFace) : SV_TARGE
     float t = saturate((cone_cos - outer_cos) / (inner_cos - outer_cos));
     float cone_weight = t * t * (3.0 - 2.0 * t);
     float cone_attenuation = distance_attenuation_cone * cone_weight;
+    if (spot_cone.w > 0.5)
+    {
+        const float range_fraction = sqrt(distance_squared_cone) / spot_cone.z;
+        const float range_fade = saturate(1.0 - pow(range_fraction, 4.0));
+        const float visibility = spot_cone.w < 1.5 ? spot_shadow_visibility(input.world_position) : 1.0;
+        cone_attenuation *= range_fade * range_fade * visibility;
+    }
 
     //allow specular only when dot(normal, light_direction) > 0 and dot(normal, direction) > 0
     float cone_light_dot = dot(normal, surface_to_cone_dir) > 0 ? 1 : 0;

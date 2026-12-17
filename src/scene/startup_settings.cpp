@@ -78,6 +78,9 @@ SceneDefaults load_scene_defaults(const std::filesystem::path& path)
     if (!input) throw std::runtime_error("Cannot read scene defaults: " + path.string());
     CameraState camera{};
     bool has_position = false, has_angles = false;
+    SpotLight spotlight;
+    bool has_spot_position = false, has_spot_direction = false;
+    bool has_spot_color = false, has_spot_settings = false;
     std::string line;
     std::size_t line_number = 0;
     while (std::getline(input, line))
@@ -96,16 +99,35 @@ SceneDefaults load_scene_defaults(const std::filesystem::path& path)
         const bool angles = key == "camera_angles";
         const bool light = key == "directional_light_angles";
         const bool background = key == "background_color";
-        if (!position && !angles && !light && !background) fail("Unknown scene-default setting.");
+        const bool ray_color = key == "ray_color";
+        const bool softness = key == "ray_softness";
+        const bool width = key == "ray_width";
+        const bool falloff = key == "ray_falloff";
+        const bool glow = key == "ray_glow";
+        const bool spot_position = key == "spot_position";
+        const bool spot_direction = key == "spot_direction";
+        const bool spot_color = key == "spot_color";
+        const bool spot_settings = key == "spot_settings";
+        if (!position && !angles && !light && !background && !ray_color && !softness && !width && !falloff && !spot_position &&
+            !glow && !spot_direction && !spot_color && !spot_settings) fail("Unknown scene-default setting.");
         if ((position && has_position) || (angles && has_angles) ||
             (light && defaults.directional_light_angles) ||
-            (background && defaults.background_color)) fail("Duplicate scene-default setting.");
+            (ray_color && defaults.ray_color) ||
+            (softness && defaults.ray_softness) || (width && defaults.ray_width) ||
+            (falloff && defaults.ray_falloff) ||
+            (glow && defaults.ray_glow) ||
+            (background && defaults.background_color) || (spot_position && has_spot_position) ||
+            (spot_direction && has_spot_direction) || (spot_color && has_spot_color) ||
+            (spot_settings && has_spot_settings)) fail("Duplicate scene-default setting.");
         std::string values(trim(text.substr(equals + 1)));
         std::replace(values.begin(), values.end(), ',', ' ');
         std::istringstream tokens(values);
         tokens.imbue(std::locale::classic());
-        float numbers[3]{};
-        const int count = position || background ? 3 : 2;
+        float numbers[4]{};
+        int count = 3;
+        if (softness || width) count = 1;
+        else if (angles || light || falloff) count = 2;
+        else if (spot_settings || glow) count = 4;
         for (int i = 0; i < count; ++i)
             if (!(tokens >> numbers[i]) || !std::isfinite(numbers[i])) fail("Expected finite numeric values.");
         std::string extra;
@@ -113,7 +135,7 @@ SceneDefaults load_scene_defaults(const std::filesystem::path& path)
         constexpr float radians_per_degree = std::numbers::pi_v<float> / 180.0f;
         if (position)
         {
-            std::copy(std::begin(numbers), std::end(numbers), std::begin(camera.position));
+            std::copy_n(numbers, 3, camera.position);
             has_position = true;
         }
         else if (angles)
@@ -128,17 +150,74 @@ SceneDefaults load_scene_defaults(const std::filesystem::path& path)
             if (std::abs(numbers[1]) > 89.0f) fail("Light elevation must be between -89 and 89 degrees.");
             defaults.directional_light_angles = std::array<float, 2>{numbers[0], numbers[1]};
         }
-        else
+        else if (glow)
+        {
+            if (numbers[3] < 0) fail("ray_glow strength must be non-negative.");
+            defaults.ray_glow = std::array<float, 4>{numbers[0], numbers[1], numbers[2], numbers[3]};
+        }
+        else if (falloff)
+        {
+            if (numbers[0] <= 0 || numbers[1] < 0 || numbers[1] > 1)
+                fail("ray_falloff requires a positive height and ground brightness in [0, 1].");
+            defaults.ray_falloff = std::array<float, 2>{numbers[0], numbers[1]};
+        }
+        else if (softness)
+        {
+            if (numbers[0] < 0 || numbers[0] > 16) fail("ray_softness must be in [0, 16].");
+            defaults.ray_softness = numbers[0];
+        }
+        else if (width)
+        {
+            if (numbers[0] < 1 || numbers[0] > 3) fail("ray_width must be in [1, 3].");
+            defaults.ray_width = numbers[0];
+        }
+        else if (background || ray_color)
         {
             if (numbers[0] < 0 || numbers[1] < 0 || numbers[2] < 0)
-                fail("Background RGB must be non-negative linear values.");
-            defaults.background_color = std::array<float, 3>{numbers[0], numbers[1], numbers[2]};
+                fail("RGB must be non-negative linear values.");
+            auto& color = background ? defaults.background_color : defaults.ray_color;
+            color = std::array<float, 3>{numbers[0], numbers[1], numbers[2]};
+        }
+        else if (spot_position)
+        {
+            std::copy_n(numbers, 3, spotlight.position_world);
+            has_spot_position = true;
+        }
+        else if (spot_direction)
+        {
+            const float length = std::hypot(numbers[0], numbers[1], numbers[2]);
+            if (!std::isfinite(length) || length < 0.00001f) fail("Spot direction must be nonzero.");
+            for (int axis = 0; axis < 3; ++axis) spotlight.direction_world[axis] = numbers[axis] / length;
+            has_spot_direction = true;
+        }
+        else if (spot_color)
+        {
+            if (numbers[0] < 0 || numbers[1] < 0 || numbers[2] < 0) fail("Spot RGB must be non-negative.");
+            std::copy_n(numbers, 3, spotlight.color);
+            has_spot_color = true;
+        }
+        else if (spot_settings)
+        {
+            if (numbers[0] < 0 || numbers[1] < 0 || numbers[1] >= numbers[2] ||
+                numbers[2] >= 89 || numbers[3] <= 0.2f) fail("Expected spot intensity>=0, 0<=inner<outer<89, range>0.2.");
+            spotlight.intensity = numbers[0];
+            spotlight.inner_angle_degrees = numbers[1];
+            spotlight.outer_angle_degrees = numbers[2];
+            spotlight.range = numbers[3];
+            has_spot_settings = true;
         }
     }
     if (input.bad()) throw std::runtime_error("Error reading scene defaults: " + path.string());
     if (has_position != has_angles)
         throw std::runtime_error(path.string() + ": camera_position and camera_angles must be provided together.");
     if (has_position) defaults.camera = camera;
+    if (has_spot_position || has_spot_direction || has_spot_color || has_spot_settings)
+    {
+        if (!has_spot_position || !has_spot_direction)
+            throw std::runtime_error(path.string() + ": spot_position and spot_direction are required for a spotlight preset.");
+        spotlight.enabled = true;
+        defaults.spotlight = spotlight;
+    }
     return defaults;
 }
 }

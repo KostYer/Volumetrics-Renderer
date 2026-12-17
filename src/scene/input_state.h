@@ -32,6 +32,8 @@ struct InputState
     bool fog_phase_down = false, fog_phase_up = false;
     bool fog_light_down = false, fog_light_up = false;
     bool reset_fog_optics = false;
+    bool shaft_experiment_key = false; // F10: branch-only comparison modes.
+    bool spot_shadow_key = false; // F11: spotlight shadow ablation in mode8.
     bool density_slice_previous = false, density_slice_next = false;
     bool exposure_down = false, exposure_up = false, reset_exposure = false;
     bool tone_mapping_key = false;

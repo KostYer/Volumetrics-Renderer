@@ -36,6 +36,8 @@ float projection_scale_from_vertical_fov(float vertical_fov_degrees);
 // aspect_ratio is the positive viewport width / height.
 Mat4 make_projection_matrix(const CameraFrame& frame, float aspect_ratio);
 Mat4 make_view_matrix(const CameraState& camera);
+Mat4 make_spot_shadow_matrix(const float (&position)[3], const float (&direction)[3],
+    float outer_half_angle_degrees, float range);
 // Orthographic light view covering static world bounds, independent of the camera.
 Mat4 make_directional_shadow_matrix(const float (&bounds_min)[3],
     const float (&bounds_max)[3], const float (&direction_to_light)[3]);

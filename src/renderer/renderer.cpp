@@ -189,7 +189,20 @@ void Renderer::render(const InputState& input)
 
     wait_for_current_frame_resources();
 
-    scene_.update(input);
+    if (input.shaft_experiment_key && !was_shaft_experiment_key_down_)
+        shaft_experiment_mode_ = (shaft_experiment_mode_ + 1) % 10;
+    was_shaft_experiment_key_down_ = input.shaft_experiment_key;
+    InputState scene_input = input;
+    if (shaft_experiment_mode_ == 8)
+    {
+        update_spot_experiment(input);
+        scene_input.light_left = scene_input.light_right = scene_input.light_up = scene_input.light_down = false;
+        scene_input.light_brighter = scene_input.light_dimmer = scene_input.reset_light = false;
+        scene_input.spot_light_key = false;
+    }
+    was_experiment_spot_key_down_ = input.spot_light_key;
+    was_spot_shadow_key_down_ = input.spot_shadow_key;
+    scene_.update(scene_input);
     if (std::isfinite(input.delta_seconds) && input.delta_seconds > 0.0f)
     {
         const float extinction_change = static_cast<float>(input.fog_extinction_up)
@@ -295,6 +308,7 @@ void Renderer::render(const InputState& input)
 
     update_draw_constants();
     render_shadow_depth();
+    if (shaft_experiment_mode_ == 8) render_shadow_depth(true);
 
     D3D12_RESOURCE_BARRIER to_render_target = transition_barrier(
         render_targets_[frame_index_].Get(),
@@ -330,6 +344,10 @@ void Renderer::render(const InputState& input)
     auto shadow_srv = srv_heap_->GetGPUDescriptorHandleForHeapStart();
     shadow_srv.ptr += device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     command_list_->SetGraphicsRootDescriptorTable(2, shadow_srv);
+    auto density_and_spot_srv = srv_heap_->GetGPUDescriptorHandleForHeapStart();
+    density_and_spot_srv.ptr += density_srv_index_ *
+        device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    command_list_->SetGraphicsRootDescriptorTable(13, density_and_spot_srv);
         
     const D3D12_GPU_VIRTUAL_ADDRESS draw_constant_base =
         current_frame_resources().draw_constant_buffer->GetGPUVirtualAddress();
@@ -415,6 +433,54 @@ void Renderer::render(const InputState& input)
     last_presented_buffer_ = frame_index_;
     throw_if_failed(swap_chain_->Present(1, 0), "Failed to present swap chain.");
     frame_index_ = swap_chain_->GetCurrentBackBufferIndex();
+}
+
+const char* Renderer::shaft_experiment_title() const
+{
+    static constexpr const char* titles[]{
+        "Volumetrics Renderer - F10: 0 Original fog",
+        "Volumetrics Renderer - F10: 1 No incoming fog attenuation",
+        "Volumetrics Renderer - F10: 2 No camera attenuation of scattering",
+        "Volumetrics Renderer - F10: 3 Additive shafts",
+        "Volumetrics Renderer - F10: 4 Additive shafts + foreground fade",
+        "Volumetrics Renderer - F10: 5 Additive shafts + foreground fade + hard shadows",
+        "Volumetrics Renderer - F10: 6 Occluded ray fraction (red raw, green x8)",
+        "Volumetrics Renderer - F10: 7 Object-shadow contrast",
+        "Volumetrics Renderer - F10: 8 Shadowed spotlight",
+        "Volumetrics Renderer - F10: 9 Directional canopy shafts"};
+    return titles[shaft_experiment_mode_];
+}
+
+void Renderer::update_spot_experiment(const InputState& input)
+{
+    if (input.spot_shadow_key && !was_spot_shadow_key_down_)
+        spot_shadows_enabled_ = !spot_shadows_enabled_;
+    if (input.reset_light)
+    {
+        experiment_spot_ = default_experiment_spot_;
+        spot_shadows_enabled_ = true;
+    }
+    else if (std::isfinite(input.delta_seconds) && input.delta_seconds > 0.0f)
+    {
+        auto& direction = experiment_spot_.direction_world;
+        const float yaw_change = float(input.light_right) - float(input.light_left);
+        const float pitch_change = float(input.light_up) - float(input.light_down);
+        if (yaw_change != 0.0f || pitch_change != 0.0f)
+        {
+            const float turn = 1.04719755f * input.delta_seconds; // 60 degrees/second.
+            const float yaw = std::atan2(direction[0], direction[2]) + yaw_change * turn;
+            const float pitch = std::clamp(std::atan2(direction[1], std::hypot(direction[0], direction[2]))
+                + pitch_change * turn, -1.553343f, 1.553343f);
+            direction[0] = std::cos(pitch) * std::sin(yaw);
+            direction[1] = std::sin(pitch);
+            direction[2] = std::cos(pitch) * std::cos(yaw);
+        }
+        experiment_spot_.intensity = std::clamp(experiment_spot_.intensity +
+            (float(input.light_brighter) - float(input.light_dimmer)) * 100.0f * input.delta_seconds,
+            0.0f, 2000.0f);
+    }
+    if (input.spot_light_key && !was_experiment_spot_key_down_)
+        experiment_spot_.enabled = !experiment_spot_.enabled;
 }
 
 void Renderer::resize(UINT width, UINT height)

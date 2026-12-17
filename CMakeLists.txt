@@ -151,6 +151,12 @@ if(BUILD_TESTING)
     vr_configure_target(window_resize_tests)
     add_test(NAME window_resize COMMAND window_resize_tests)
     if(VR_ENABLE_GPU_TESTS)
+        add_executable(shafts_comparison tests/shafts_comparison.cpp)
+        target_link_libraries(shafts_comparison PRIVATE renderer_dx12)
+        vr_configure_target(shafts_comparison)
+        add_dependencies(shafts_comparison renderer_scene_asset)
+        add_test(NAME shafts_comparison COMMAND shafts_comparison)
+        set_tests_properties(shafts_comparison PROPERTIES LABELS gpu TIMEOUT 120)
         add_executable(renderer_smoke tests/renderer_smoke.cpp tests/fog_shadow_reference.cpp tests/shafts_scene_smoke.cpp)
         # The independent full-image CPU shadow quadrature is numerical reference work.
         # Optimize that translation unit so debug GPU checks remain practical.

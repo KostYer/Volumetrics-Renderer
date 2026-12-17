@@ -10,6 +10,7 @@
 #include <iterator>
 #include <filesystem>
 #include <algorithm>
+#include <cmath>
 
 namespace vr
 {
@@ -54,6 +55,37 @@ void Renderer::create_scene_mesh_resources()
     defaults_path.replace_extension(".ini");
     const auto defaults = load_scene_defaults(defaults_path);
     scene_.apply_defaults(defaults);
+    if (defaults.ray_color) ray_color_ = *defaults.ray_color;
+    ray_softness_ = defaults.ray_softness.value_or(0.0f);
+    ray_width_ = defaults.ray_width.value_or(1.0f);
+    if (defaults.ray_falloff) ray_falloff_ = *defaults.ray_falloff;
+    if (defaults.ray_glow) ray_glow_ = *defaults.ray_glow;
+    // Only a scene with an authored spotlight preset opts into the experiment.
+    if (use_scene_lighting_ && defaults.spotlight)
+    {
+        shaft_experiment_mode_ = 8;
+    }
+    else if (use_scene_lighting_ && path.filename() == "scene_1.glb")
+    {
+        shaft_experiment_mode_ = 9;
+    }
+    // A bounded source aimed at the imported scene; authored presets can override it.
+    experiment_spot_.enabled = true;
+    experiment_spot_.intensity = 220.0f;
+    const auto& toward_light = scene_.directional_light().direction_to_light;
+    const float diagonal = std::hypot(imported.bounds_max[0] - imported.bounds_min[0],
+        imported.bounds_max[1] - imported.bounds_min[1], imported.bounds_max[2] - imported.bounds_min[2]);
+    const float source_distance = (std::max)(diagonal * 0.45f, 10.0f);
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        experiment_spot_.position_world[axis] = (imported.bounds_min[axis] + imported.bounds_max[axis]) * 0.5f
+            + toward_light[axis] * source_distance;
+        experiment_spot_.direction_world[axis] = -toward_light[axis];
+        experiment_spot_.color[axis] = 1.0f;
+    }
+    experiment_spot_.range = source_distance + diagonal;
+    if (defaults.spotlight) experiment_spot_ = *defaults.spotlight;
+    default_experiment_spot_ = experiment_spot_;
     if (defaults.background_color)
         std::copy(defaults.background_color->begin(), defaults.background_color->end(), clear_color_);
     pending_images_ = std::move(imported.images);
@@ -257,7 +289,7 @@ void Renderer::create_srv_heap()
     D3D12_DESCRIPTOR_HEAP_DESC srv_heap_desc{};
     // Scene color, shadow depth, camera depth, white, imported images, then density.
     density_srv_index_ = static_cast<UINT>(4 + pending_images_.size());
-    srv_heap_desc.NumDescriptors = density_srv_index_ + 1;
+    srv_heap_desc.NumDescriptors = density_srv_index_ + 2; // t5 density and contiguous t6 spot shadow.
     srv_heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     srv_heap_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 
@@ -271,7 +303,7 @@ void Renderer::create_frame_constant_buffers()
     for (FrameResources& frame : frame_resources_)
     {
         // Separate camera/light slots: the GPU consumes both after CPU recording finishes.
-        create_mapped_constant_buffer(2 * frame_constant_stride, frame.frame_constant_buffer, frame.frame_constants);
+        create_mapped_constant_buffer(3 * frame_constant_stride, frame.frame_constant_buffer, frame.frame_constants);
     }
 }
 

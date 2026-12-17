@@ -10,7 +10,7 @@ void Renderer::create_shadow_resources()
 {
     D3D12_DESCRIPTOR_HEAP_DESC heap_desc{};
     heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
-    heap_desc.NumDescriptors = 1;
+    heap_desc.NumDescriptors = 2;
     throw_if_failed(device_->CreateDescriptorHeap(&heap_desc, IID_PPV_ARGS(&shadow_dsv_heap_)),
         "Failed to create shadow DSV heap.");
 
@@ -45,14 +45,26 @@ void Renderer::create_shadow_resources()
     auto handle = srv_heap_->GetCPUDescriptorHandleForHeapStart();
     handle.ptr += device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     device_->CreateShaderResourceView(shadow_depth_.Get(), &srv, handle);
+    throw_if_failed(device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(&spot_shadow_depth_)),
+        "Failed to create spotlight shadow texture.");
+    auto spot_dsv = shadow_dsv_heap_->GetCPUDescriptorHandleForHeapStart();
+    spot_dsv.ptr += device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+    device_->CreateDepthStencilView(spot_shadow_depth_.Get(), &dsv, spot_dsv);
+    auto spot_srv = srv_heap_->GetCPUDescriptorHandleForHeapStart();
+    spot_srv.ptr += (density_srv_index_ + 1) *
+        device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    device_->CreateShaderResourceView(spot_shadow_depth_.Get(), &srv, spot_srv);
 }
 
-void Renderer::render_shadow_depth()
+void Renderer::render_shadow_depth(bool spotlight)
 {
-    auto barrier = transition_barrier(shadow_depth_.Get(),
+    ID3D12Resource* depth = spotlight ? spot_shadow_depth_.Get() : shadow_depth_.Get();
+    auto barrier = transition_barrier(depth,
         D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     command_list_->ResourceBarrier(1, &barrier);
-    const auto dsv = shadow_dsv_heap_->GetCPUDescriptorHandleForHeapStart();
+    auto dsv = shadow_dsv_heap_->GetCPUDescriptorHandleForHeapStart();
+    if (spotlight) dsv.ptr += device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
     command_list_->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
     command_list_->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
     const D3D12_VIEWPORT viewport{0, 0, float(shadow_map_size), float(shadow_map_size), 0, 1};
@@ -64,7 +76,9 @@ void Renderer::render_shadow_depth()
     ID3D12DescriptorHeap* heaps[] = {srv_heap_.Get(), material_sampler_heap_.Get()};
     command_list_->SetDescriptorHeaps(2, heaps);
     command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    command_list_->SetGraphicsRootConstantBufferView(1,current_frame_resources().frame_constant_buffer->GetGPUVirtualAddress() + frame_constant_stride);
+    command_list_->SetGraphicsRootConstantBufferView(1,
+        current_frame_resources().frame_constant_buffer->GetGPUVirtualAddress() +
+        (spotlight ? 2 : 1) * frame_constant_stride);
         
     const auto draw_base = current_frame_resources().draw_constant_buffer->GetGPUVirtualAddress();
     for (const DrawItem& item : draw_items_)
@@ -77,7 +91,7 @@ void Renderer::render_shadow_depth()
         command_list_->DrawIndexedInstanced(item.mesh->index_count, 1, 0, 0, 0);
     }
     command_list_->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
-    barrier = transition_barrier(shadow_depth_.Get(),
+    barrier = transition_barrier(depth,
         D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     command_list_->ResourceBarrier(1, &barrier);
 }
@@ -98,7 +112,8 @@ void Renderer::draw_shadow_preview(D3D12_CPU_DESCRIPTOR_HANDLE target)
     ID3D12DescriptorHeap* heaps[] = {srv_heap_.Get(), material_sampler_heap_.Get()};
     command_list_->SetDescriptorHeaps(2, heaps);
     auto srv = srv_heap_->GetGPUDescriptorHandleForHeapStart();
-    srv.ptr += device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    srv.ptr += (shaft_experiment_mode_ == 8 ? density_srv_index_ + 1 : 1) *
+        device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     command_list_->SetGraphicsRootDescriptorTable(2, srv);
     command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     command_list_->DrawInstanced(3, 1, 0, 0);
