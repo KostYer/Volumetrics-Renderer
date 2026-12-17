@@ -26,6 +26,29 @@ int main()
     {
         vr::Renderer renderer;
         renderer.initialize(window);
+        const auto initial = renderer.panel_values();
+        vr::InputState panel;
+        panel.edits.gain = 4.0f;
+        panel.edits.phase = 0.25f;
+        panel.edits.exposure = 2.0f;
+        panel.edits.intensity = 0.5f;
+        panel.edits.azimuth = 45.0f;
+        panel.edits.elevation = 15.0f;
+        renderer.render(panel);
+        const auto edited = renderer.panel_values();
+        if (edited.gain != 4 || edited.phase != 0.25f || edited.exposure != 2 ||
+            std::abs(edited.azimuth - 45) > 0.001f || std::abs(edited.elevation - 15) > 0.001f ||
+            renderer.diagnostic_frame_constants().fog_direct_light[3] != 2.0f)
+            throw std::runtime_error("Panel edits did not reach the frame settings.");
+        vr::InputState shortcut;
+        shortcut.fog_light_up = true;
+        shortcut.delta_seconds = 0.25f;
+        renderer.render(shortcut);
+        if (renderer.panel_values().gain != 7.0f) throw std::runtime_error("F9 ignored panel gain.");
+        vr::InputState panel_reset;
+        panel_reset.reset_light = panel_reset.reset_exposure = panel_reset.reset_fog_optics = true;
+        renderer.render(panel_reset);
+        if (!(renderer.panel_values() == initial)) throw std::runtime_error("Panel reset mismatch.");
         std::wstring runtime_executable(32768, L'\0');
         const DWORD runtime_length = GetModuleFileNameW(nullptr, runtime_executable.data(),
             static_cast<DWORD>(runtime_executable.size()));

@@ -43,6 +43,10 @@ int main()
             for (WPARAM edge = WMSZ_LEFT; edge <= WMSZ_BOTTOMRIGHT; ++edge)
             {
                 RECT adjusted = original;
+                RECT docked = original;
+                vr::constrain_window_sizing(window, edge, docked, {16, 9}, 300);
+                check_aspect(docked.right - docked.left - padding_x - 300,
+                    docked.bottom - docked.top - padding_y);
                 vr::constrain_window_sizing(window, edge, adjusted, {16, 9});
                 check_aspect(adjusted.right - adjusted.left - padding_x,
                     adjusted.bottom - adjusted.top - padding_y);

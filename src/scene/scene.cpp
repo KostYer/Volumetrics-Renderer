@@ -76,6 +76,7 @@ void Scene::apply_defaults(const SceneDefaults& defaults)
 
 void Scene::update(const InputState& input)
 {
+    exposure_stops_ = input.edits.exposure.value_or(exposure_stops_);
     update_camera_from_input(input);
     update_light_from_input(input);
 
@@ -110,6 +111,8 @@ void Scene::update(const InputState& input)
 
 void Scene::update_light_from_input(const InputState& input)
 {
+    ambient_light_intensity_ = input.edits.ambient.value_or(ambient_light_intensity_);
+    directional_light_.intensity = input.edits.intensity.value_or(directional_light_.intensity);
     const float ambient_input = static_cast<float>(input.ambient_brighter) - static_cast<float>(input.ambient_dimmer);
     ambient_light_intensity_ = input.reset_ambient ? 1.0f
         : std::clamp(ambient_light_intensity_ + ambient_input * input.delta_seconds, 0.0f, 4.0f);
@@ -131,12 +134,15 @@ void Scene::update_light_from_input(const InputState& input)
     const float elevation_input = static_cast<float>(input.light_up) - static_cast<float>(input.light_down);
     constexpr float radians_per_degree = std::numbers::pi_v<float> / 180.0f;
     const float angle_step = 60.0f * radians_per_degree * input.delta_seconds;
-    if (angle_step > 0 && (yaw_input != 0 || elevation_input != 0))
+    if (input.edits.azimuth || input.edits.elevation || (angle_step > 0 && (yaw_input != 0 || elevation_input != 0)))
     {
         auto& direction = directional_light_.direction_to_light;
-        const float yaw = std::atan2(direction[0], direction[2]) + yaw_input * angle_step;
+        const float yaw = input.edits.azimuth ? *input.edits.azimuth * radians_per_degree
+            : std::atan2(direction[0], direction[2]) + yaw_input * angle_step;
         const float horizontal = std::sqrt(direction[0]*direction[0] + direction[2]*direction[2]);
-        const float elevation = std::clamp(std::atan2(direction[1], horizontal) + elevation_input * angle_step,
+        const float requested = input.edits.elevation ? *input.edits.elevation * radians_per_degree
+            : std::atan2(direction[1], horizontal) + elevation_input * angle_step;
+        const float elevation = std::clamp(requested,
             -89.0f * radians_per_degree, 89.0f * radians_per_degree);
         direction[0] = std::cos(elevation) * std::sin(yaw);
         direction[1] = std::sin(elevation);

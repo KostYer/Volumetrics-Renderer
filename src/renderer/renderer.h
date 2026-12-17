@@ -10,6 +10,16 @@
 
 namespace vr
 {
+struct PanelValues
+{
+    float extinction, albedo, phase, gain;
+    float azimuth, elevation, intensity, ambient, exposure;
+    unsigned slice, frequency, octaves;
+    bool animation, point, spot, culling, grayscale, tone, encoding;
+    bool shadow, depth, hdr, rays, transmission, slices;
+    bool operator==(const PanelValues&) const = default;
+};
+
 // Owns GPU resources. DrawItem pointers borrow mesh members, so this object
 // intentionally cannot be copied or moved.
 class Renderer
@@ -25,6 +35,7 @@ public:
     // Complete initial GPU drawing before revealing the startup window.
     void render_first_frame();
     void render(const InputState& input);
+    PanelValues panel_values() const;
     void resize(UINT width, UINT height);
     // Returns false when the debug layer is unavailable; throws on recorded errors.
     bool validate_debug_layer();

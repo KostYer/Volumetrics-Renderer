@@ -15,9 +15,10 @@ SIZE frame_padding(HWND window)
 }
 }
 
-void constrain_window_sizing(HWND window, WPARAM edge, RECT& proposed, SIZE aspect)
+void constrain_window_sizing(HWND window, WPARAM edge, RECT& proposed, SIZE aspect, LONG sidebar)
 {
-    const SIZE padding = frame_padding(window);
+    SIZE padding = frame_padding(window);
+    padding.cx += sidebar;
     LONG width = std::max(320L, proposed.right - proposed.left - padding.cx);
     LONG height = std::max<LONG>(MulDiv(320, aspect.cy, aspect.cx),
         proposed.bottom - proposed.top - padding.cy);
@@ -39,9 +40,10 @@ void constrain_window_sizing(HWND window, WPARAM edge, RECT& proposed, SIZE aspe
         proposed.bottom = proposed.top + height + padding.cy;
 }
 
-void constrain_window_limits(HWND window, MINMAXINFO& limits, SIZE aspect)
+void constrain_window_limits(HWND window, MINMAXINFO& limits, SIZE aspect, LONG sidebar)
 {
-    const SIZE padding = frame_padding(window);
+    SIZE padding = frame_padding(window);
+    padding.cx += sidebar;
     limits.ptMinTrackSize = {320 + padding.cx, MulDiv(320, aspect.cy, aspect.cx) + padding.cy};
 
     MONITORINFO monitor{};

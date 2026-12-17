@@ -125,6 +125,26 @@ void check_successful_startup(const std::filesystem::path& executable)
     // The first frame and deferred resize must also complete without a modal/error.
     Sleep(250);
     check_responsive(window);
+    const HWND panel = FindWindowExA(window, nullptr, "VRControls", nullptr);
+    const HWND viewport = FindWindowExA(window, nullptr, "VRViewport", nullptr);
+    require(panel && viewport && IsWindowVisible(panel), "Missing panel or scene viewport.");
+    RECT original{}, enlarged{}, restored{};
+    GetClientRect(viewport, &original);
+    SendMessageA(panel, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(30, 254));
+    SendMessageA(panel, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(150, 254));
+    SendMessageA(panel, WM_LBUTTONUP, 0, MAKELPARAM(150, 254));
+    Sleep(100);
+    SendMessageA(window, WM_KEYDOWN, VK_TAB, 1);
+    GetClientRect(viewport, &enlarged);
+    require(enlarged.right > original.right, "Tab did not expand viewport.");
+    SendMessageA(panel, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(14, 18));
+    GetClientRect(viewport, &restored);
+    require(EqualRect(&original, &restored), "Reopening panel changed viewport dimensions.");
+    ShowWindowAsync(window, SW_MINIMIZE);
+    Sleep(100);
+    ShowWindowAsync(window, SW_SHOWNOACTIVATE);
+    Sleep(150);
+    check_responsive(window);
     PostMessageA(window, WM_CLOSE, 0, 0);
     require(WaitForSingleObject(child.process.hProcess, 10000) == WAIT_OBJECT_0, "Ready child did not close.");
     DWORD exit_code = 0;

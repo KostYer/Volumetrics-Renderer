@@ -1,7 +1,17 @@
 #pragma once
 
+#include <optional>
+
 namespace vr
 {
+// Absolute edits are consumed once, unlike held shortcut keys.
+struct PanelEdits
+{
+    std::optional<float> extinction, albedo, phase, gain;
+    std::optional<float> azimuth, elevation, intensity, ambient, exposure;
+    std::optional<unsigned> slice;
+};
+
 // Per-frame controls and elapsed time; no Windows or GPU dependencies in scene logic.
 struct InputState
 {
@@ -38,5 +48,6 @@ struct InputState
     bool display_encoding_key = false;
     bool mouse_down = false, cursor_valid = false;
     int mouse_x = 0, mouse_y = 0;
+    PanelEdits edits;
 };
 }

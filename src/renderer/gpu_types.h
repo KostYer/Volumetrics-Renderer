@@ -83,7 +83,7 @@ static_assert(sizeof(DensitySliceConstants) == 16);
 static_assert(offsetof(DensitySliceConstants, fog_scroll_offset) == 8);
 static_assert(offsetof(DensitySliceConstants, tile_length_world) == 12);
 
-struct DrawConstantsa
+struct DrawConstants
 {
     float model[4][4];
     float color_tint[4];

@@ -96,7 +96,8 @@ target_compile_definitions(renderer_dx12 PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(renderer_dx12 PUBLIC scene_core d3d12 d3dcompiler dxgi windowscodecs ole32)
 vr_configure_target(renderer_dx12)
 
-add_executable(volumetrics_renderer WIN32 src/platform/windows_app.cpp src/platform/window_aspect.cpp)
+add_executable(volumetrics_renderer WIN32 src/platform/windows_app.cpp src/platform/window_aspect.cpp
+    src/platform/control_panel.cpp)
 target_link_libraries(volumetrics_renderer PRIVATE renderer_dx12 gdi32)
 vr_configure_target(volumetrics_renderer)
 
