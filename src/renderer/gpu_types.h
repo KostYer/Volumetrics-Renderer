@@ -113,7 +113,8 @@ struct FrameShaderConstants
     float light_view_projection[4][4];
     float fog_direct_light[4]; // RGB = directional color, A = intensity * fog light multiplier.
     std::uint32_t additive_shafts_enabled;
-    std::uint32_t fog_padding[3];
+    std::uint32_t adaptive_shafts_enabled;
+    std::uint32_t fog_padding[2];
 };
 
 static_assert(std::is_standard_layout_v<FrameShaderConstants>);
@@ -127,6 +128,7 @@ static_assert(offsetof(FrameShaderConstants, spot_cone) == 208);
 static_assert(offsetof(FrameShaderConstants, light_view_projection) == 224);
 static_assert(offsetof(FrameShaderConstants, fog_direct_light) == 288);
 static_assert(offsetof(FrameShaderConstants, additive_shafts_enabled) == 304);
+static_assert(offsetof(FrameShaderConstants, adaptive_shafts_enabled) == 308);
 static_assert(sizeof(FrameShaderConstants) == 320);
 
 struct MeshGeometry

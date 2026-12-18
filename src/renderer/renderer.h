@@ -18,6 +18,7 @@ struct PanelValues
     bool animation, point, spot, culling, grayscale, tone, encoding;
     bool shadow, depth, hdr, rays, transmission, slices;
     bool additive_shafts;
+    bool adaptive_shafts;
     bool operator==(const PanelValues&) const = default;
 };
 
@@ -69,6 +70,7 @@ private:
     FogOpticsConstants fog_optics_{};
     float fog_light_multiplier_ = default_fog_light_multiplier;
     bool additive_shafts_ = false;
+    bool adaptive_shafts_ = false;
     bool density_slice_preview_enabled_ = false;
     bool was_density_slice_key_down_ = false;
     bool was_density_slice_previous_down_ = false;

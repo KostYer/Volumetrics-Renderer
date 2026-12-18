@@ -23,6 +23,7 @@ cbuffer FogSceneLight : register(b1)
     float4 light_view_projection_row3 : packoffset(c17);
     float4 fog_directional_light : packoffset(c18); // A = intensity * fog multiplier (F8/F9).
     uint additive_shafts_enabled : packoffset(c19.x); // Fog panel: 0 original, 1 additive.
+    uint adaptive_shafts_enabled : packoffset(c19.y);
 };
 
 // Adapted from scene.hlsl: the same geometric visibility query at a fog position.
@@ -328,6 +329,19 @@ float phase_function(float3 world_direction)
     return p;
 }
 
+int shaft_step_count(float3 world_span)
+{
+    // Orthographic light: translation cancels between the clipped endpoints.
+    const float2 ndc_span = float2(
+        dot(light_view_projection_row0.xyz, world_span),
+        dot(light_view_projection_row1.xyz, world_span));
+    uint width, height;
+    directional_shadow_map.GetDimensions(width, height);
+    const float2 texel_span = abs(ndc_span) * 0.5 * float2(width, height);
+    const float longest_axis = max(texel_span.x, texel_span.y);
+    return (int)clamp(ceil(2.0 * longest_axis), 64.0, 512.0);
+}
+
 FogIntegration integrate_fog(float3 world_direction, float enter_distance, float exit_distance)
 {
     FogIntegration result = empty_fog();
@@ -337,9 +351,13 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
     // 8.4 learner-owned: obtain the scattering cosine from light/camera travel directions.
     const float3 source_color = incident_light * phase_function(world_direction) * fog_scattering_albedo;
     
+    const float ray_length = exit_distance - enter_distance;
     int steps = 64;
-    float step_length = (exit_distance - enter_distance) / steps;
-    
+    if (additive_shafts_enabled != 0 && adaptive_shafts_enabled != 0 && fog_interval_preview_enabled < 0.5)
+        steps = shaft_step_count(world_direction * ray_length);
+    const float step_length = ray_length / steps;
+
+    [loop]
     for (int step = 0; step < steps; step++)
     {
         float sample_distance = enter_distance + (step + 0.5) * step_length;

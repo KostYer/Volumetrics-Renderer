@@ -28,6 +28,7 @@ struct Row
 
 constexpr Row fog[]{
     {"Additive shafts", &InputState::toggle_additive_shafts, &Values::additive_shafts},
+    {"Adaptive shaft steps", &InputState::toggle_adaptive_shafts, &Values::adaptive_shafts},
     {"Extinction", {}, {}, &Values::extinction, &PanelEdits::extinction, 0, .4f, 400, "%.3f"},
     {"Scattering albedo", {}, {}, &Values::albedo, &PanelEdits::albedo, 0, 1, 100},
     {"Phase  /  g", {}, {}, &Values::phase, &PanelEdits::phase, -.8f, .8f, 160},
