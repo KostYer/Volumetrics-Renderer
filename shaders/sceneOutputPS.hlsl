@@ -77,7 +77,12 @@ float directional_shadow_visibility(float3 world_position)
         };
         
         const float center_visibility = directional_shadow_map.SampleCmpLevelZero(
-    shadow_point_sampler, shadow_uv, receiver_depth - shadow_bias);
+            shadow_point_sampler, shadow_uv, receiver_depth - shadow_bias);
+
+        // A fully shadowed center contributes zero regardless of the gap weight.
+        [branch]
+        if (center_visibility == 0.0) return 0.0;
+
         float accumulated_occlusion = 0.0;
         for (int i = 0; i < OFFSET_COUNT; ++i)
         {
