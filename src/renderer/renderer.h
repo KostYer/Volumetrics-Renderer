@@ -60,7 +60,7 @@ private:
     UINT density_srv_index_ = 0;
     UINT density_slice_index_ = density_texture_size / 2;
     float density_frequency_ = density_noise_frequency;
-    bool density_uniform_ = false; // F adds a constant-density mode after noise frequency2.
+    bool density_uniform_ = true; // Start uniform for shaft comparisons; F selects noise 4.
     bool was_density_frequency_key_down_ = false;
     std::uint32_t density_octave_count_ = 1;
     bool was_density_octaves_key_down_ = false;

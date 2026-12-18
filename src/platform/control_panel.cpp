@@ -24,6 +24,7 @@ struct Row
     std::optional<float> PanelEdits::* edit = nullptr;
     float low = 0, high = 0, steps = 0;
     const char* format = "%.2f";
+    UINT window_message = 0;
 };
 
 constexpr Row fog[]{
@@ -59,6 +60,7 @@ constexpr Row view[]{
     {"Reset camera", &InputState::reset_camera}
 };
 constexpr Row debug[]{
+    {.text = "Frame timing (F10)", .window_message = ControlPanel::toggle_timing_message},
     {"Density slice", &InputState::density_slice_key, &Values::slices},
     {"Slice Z", {}, {}, {}, {}, 0, density_texture_size - 1, density_texture_size - 1, "%.0f"},
     {"Shadow map", &InputState::shadow_preview_key, &Values::shadow},
@@ -136,6 +138,12 @@ void ControlPanel::sync(const PanelValues& values)
     InvalidateRect(window_, nullptr, FALSE);
 }
 
+void ControlPanel::show_timing_state(bool enabled)
+{
+    timing_enabled_ = enabled;
+    InvalidateRect(window_, nullptr, FALSE);
+}
+
 InputState ControlPanel::take_input()
 {
     return std::exchange(pending_, InputState{});
@@ -156,7 +164,8 @@ void ControlPanel::click(int x, int y)
     const int index = (y - top + scroll_) / row_height;
     if (index >= static_cast<int>(pages[tab_].size())) return;
     const Row& row = pages[tab_][index];
-    if (row.action) pending_.*row.action = true;
+    if (row.window_message) SendMessage(GetParent(window_), row.window_message, 0, 0);
+    else if (row.action) pending_.*row.action = true;
     else
     {
         dragging_ = index;
@@ -207,7 +216,7 @@ void ControlPanel::paint()
         for (const Row& row : pages[tab_])
         {
             char label[40]{};
-            if (!row.action)
+            if (!row.action && !row.window_message)
             {
                 const float v = row.value ? values_.*row.value : static_cast<float>(values_.slice);
                 const int x = left + static_cast<int>(std::lround((right - left) * (v - row.low) / (row.high - row.low)));
@@ -223,9 +232,9 @@ void ControlPanel::paint()
                 fill(dc, {left, y + 4, right, y + 40}, card);
                 RECT line{left + 10, y + 4, right - 10, y + 40};
                 text(dc, line, row.text, ink);
-                if (row.enabled)
+                if (row.enabled || row.window_message == toggle_timing_message)
                 {
-                    const bool on = values_.*row.enabled;
+                    const bool on = row.enabled ? values_.*row.enabled : timing_enabled_;
                     text(dc, line, on ? "ON" : "OFF", on ? accent : muted, DT_RIGHT);
                 }
                 else if (row.action == &InputState::density_frequency_key)

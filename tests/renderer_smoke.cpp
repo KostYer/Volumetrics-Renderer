@@ -63,6 +63,16 @@ int main()
         panel_reset.reset_light = panel_reset.reset_exposure = panel_reset.reset_fog_optics = true;
         renderer.render(panel_reset);
         if (!(renderer.panel_values() == initial)) throw std::runtime_error("Panel reset mismatch.");
+        const auto uniform_start = renderer.read_density_volume();
+        if (initial.frequency != 0 || uniform_start.empty() ||
+            !std::all_of(uniform_start.begin(), uniform_start.end(), [](float v) { return v == 1.0f; }))
+            throw std::runtime_error("Expected uniform density at startup.");
+        // Both scene reference paths below use the seeded Noise 4 baseline.
+        vr::InputState select_noise;
+        select_noise.density_frequency_key = true;
+        renderer.render(select_noise);
+        renderer.render({});
+        if (renderer.panel_values().frequency != 4) throw std::runtime_error("F did not select Noise 4.");
         std::wstring runtime_executable(32768, L'\0');
         const DWORD runtime_length = GetModuleFileNameW(nullptr, runtime_executable.data(),
             static_cast<DWORD>(runtime_executable.size()));

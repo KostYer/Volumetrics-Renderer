@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <future>
 #include <utility>
 
@@ -18,6 +19,36 @@ bool is_key_down(int virtual_key)
     return (GetAsyncKeyState(virtual_key) & 0x8000) != 0;
 }
 
+struct FrameTiming
+{
+    using Clock = std::chrono::steady_clock;
+    bool enabled = false;
+    unsigned frames = 0;
+    Clock::time_point start{};
+
+    void record(HWND window)
+    {
+        if (!enabled || IsIconic(window)) return;
+        const auto now = Clock::now();
+        if (start == Clock::time_point{})
+        {
+            start = now;
+            frames = 0;
+            return;
+        }
+        ++frames;
+        const double seconds = std::chrono::duration<double>(now - start).count();
+        if (seconds < 0.5) return;
+
+        char title[128];
+        std::snprintf(title, sizeof(title), "Volumetrics Renderer | %.1f FPS | %.2f ms/frame | %u frames",
+            frames / seconds, 1000.0 * seconds / frames, frames);
+        SetWindowTextA(window, title);
+        start = now;
+        frames = 0;
+    }
+};
+
 struct WindowState
 {
     Renderer* renderer = nullptr;
@@ -26,6 +57,7 @@ struct WindowState
     float pending_scroll_steps = 0.0f;
     HWND viewport = nullptr;
     ControlPanel panel;
+    FrameTiming timing;
 };
 
 LRESULT CALLBACK viewport_proc(HWND window, UINT message, WPARAM wp, LPARAM lp)
@@ -38,6 +70,7 @@ LRESULT CALLBACK viewport_proc(HWND window, UINT message, WPARAM wp, LPARAM lp)
 
 void layout(HWND window, WindowState& state)
 {
+    state.timing.start = {};
     RECT area{};
     GetClientRect(window, &area);
     if (IsIconic(window) || !area.right || !area.bottom)
@@ -142,7 +175,26 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
     }
     switch (message)
     {
+    case ControlPanel::toggle_timing_message:
+        if (state && !state->loading)
+        {
+            state->timing = FrameTiming{!state->timing.enabled};
+            state->panel.show_timing_state(state->timing.enabled);
+            SetWindowTextA(window, state->timing.enabled ? "Volumetrics Renderer | Measuring..." : "Volumetrics Renderer");
+        }
+        return 0;
+    case WM_SYSKEYUP:
+        if (w_param == VK_F10) return 0;
+        return DefWindowProc(window, message, w_param, l_param);
+    case WM_SYSKEYDOWN: // Windows normally routes F10 to the menu.
     case WM_KEYDOWN:
+        if (state && !state->loading && w_param == VK_F10)
+        {
+            if (!(l_param & (1L << 30)))
+                SendMessage(window, ControlPanel::toggle_timing_message, 0, 0);
+            return 0;
+        }
+        if (message == WM_SYSKEYDOWN) return DefWindowProc(window, message, w_param, l_param);
         if (state && !state->loading && w_param == VK_TAB && !(l_param & (1L << 30)))
             state->panel.toggle();
         return 0;
@@ -337,6 +389,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, PSTR command
                 // Discard excess time after a long stall (e.g. a debugger stop).
                 input.delta_seconds = (std::min)(elapsed_seconds, 0.1f);
                 renderer.render(input);
+                app_state.timing.record(window);
                 app_state.panel.sync(renderer.panel_values());
             }
         }
