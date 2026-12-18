@@ -22,7 +22,7 @@ cbuffer FogSceneLight : register(b1)
     float4 light_view_projection_row2 : packoffset(c16);
     float4 light_view_projection_row3 : packoffset(c17);
     float4 fog_directional_light : packoffset(c18); // A = intensity * fog multiplier (F8/F9).
-    float fog_visibility_exponent : packoffset(c19.x);
+    uint additive_shafts_enabled : packoffset(c19.x); // Fog panel: 0 original, 1 additive.
 };
 
 // Adapted from scene.hlsl: the same geometric visibility query at a fog position.
@@ -39,16 +39,65 @@ float directional_shadow_visibility(float3 world_position)
         position_light_ndc.x * 0.5 + 0.5,
         0.5 - position_light_ndc.y * 0.5);
     const float receiver_depth = position_light_ndc.z;
+    
+    
+    if (additive_shafts_enabled != 1)
+    {
+        // Outside the finite shadow map, occlusion is unknown; retain the lit fallback.
+        if (any(shadow_uv < 0.0) || any(shadow_uv > 1.0) ||
+            receiver_depth < 0.0 || receiver_depth > 1.0)
+            return 1.0;
+    }
 
-    // Outside the finite shadow map, occlusion is unknown; retain the lit fallback.
-    if (any(shadow_uv < 0.0) || any(shadow_uv > 1.0) ||
-        receiver_depth < 0.0 || receiver_depth > 1.0)
-        return 1.0;
-
-    const float shadow_bias = 0.0025;
+    
     uint width, height;
     directional_shadow_map.GetDimensions(width, height);
     const float2 texel_size = 1.0 / float2(width, height);
+    
+    
+    const float shadow_bias = 0.0025;
+    
+    if (additive_shafts_enabled != 0)
+    {
+        if (any(shadow_uv < 0.0) || any(shadow_uv > 1.0) ||
+        receiver_depth < 0.0 || receiver_depth > 1.0)
+            return 0.0;
+        
+        static const uint OFFSET_COUNT = 8;
+        const float2 offsets[OFFSET_COUNT] = {
+            float2(-5, 2),
+            float2(5, -2),
+            float2(3, 9),
+            float2(-3, -9),
+            float2(12, 7),
+            float2(-12, -7),
+            float2(-10, 15),
+            float2(10, -15)
+        };
+        
+        const float center_visibility = directional_shadow_map.SampleCmpLevelZero(
+    shadow_point_sampler, shadow_uv, receiver_depth - shadow_bias);
+        float accumulated_occlusion = 0.0;
+        for (int i = 0; i < OFFSET_COUNT; ++i)
+        {
+            const float2 sample_uv = shadow_uv + offsets[i] * texel_size;
+            const float sample_visibility = directional_shadow_map.SampleCmpLevelZero(
+                shadow_point_sampler, sample_uv, receiver_depth - shadow_bias);
+            const float sample_occlusion = 1.0 - sample_visibility;
+            
+            accumulated_occlusion += sample_occlusion;
+        }
+        
+        const float average_occlusion = accumulated_occlusion / OFFSET_COUNT;
+        const float gap_weight = smoothstep(0.12, 0.65, average_occlusion);
+        
+        const float result = gap_weight * center_visibility;
+        return result; 
+    }
+    
+    
+    
+    
     float accumulated_visibility = 0.0;
     for (int y = -2; y <= 2; ++y)
     {
@@ -301,18 +350,29 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
         float t = fog_transmittance(density * step_length);
         
         float shaft_visibility = directional_shadow_visibility(world_pos);
-        shaft_visibility = pow(shaft_visibility, fog_visibility_exponent);
-        float dir_light_transmittance = fog_light_transmittance(world_pos); // we dim the dir light that existed before the sample;
-        float3 local_added = source_color * (1 - t); //added fron this segment only
-        local_added *= shaft_visibility * dir_light_transmittance;
-        // 8.6 learner-owned: apply fog_light_transmittance(world_pos) here.
-        float3 contribution_at_camera = local_added * result.transmittance; //accumulated
-        /*total = C × [(1 - tA) + tA × (1 - tB)]
-              = C × [1 - tA + tA - tA × tB]
-              = C × (1 - tA × tB)*/
+        
+        if (additive_shafts_enabled != 0)
+        {
+            const float segment_optical_depth = fog_extinction_per_world_unit * density * step_length;
+            const float3 shaft_contribution = source_color * 6.2831853 * segment_optical_depth * shaft_visibility;
+            
+            result.added_light += shaft_contribution;
+        }
+        else
+        {
+            float dir_light_transmittance = fog_light_transmittance(world_pos); // we dim the dir light that existed before the sample;
+            float3 local_added = source_color * (1 - t); //added fron this segment only
+            local_added *= shaft_visibility * dir_light_transmittance;
+            // 8.6 learner-owned: apply fog_light_transmittance(world_pos) here.
+            float3 contribution_at_camera = local_added * result.transmittance; //accumulated
+            /*total = C × [(1 - tA) + tA × (1 - tB)]
+                  = C × [1 - tA + tA - tA × tB]
+                  = C × (1 - tA × tB)*/
+        
+            result.added_light += contribution_at_camera;
+        }
         
         result.transmittance *= t;
-        result.added_light += contribution_at_camera;
     }
    
     return result;
@@ -408,6 +468,14 @@ float4 apply_exposure(float4 color)
 float4 apply_fog(float4 color, float2 uv, float2 pixel_position)
 {
     FogIntegration fog = fog_ray_result(uv, pixel_position);
+    
+    if (additive_shafts_enabled)
+    {
+        float3 result = color.rgb + fog.added_light;
+        return float4(result,color.a);
+    }
+    
+  
     float3 result = color.rgb * fog.transmittance + fog.added_light;
     return float4(result,color.a);
 }

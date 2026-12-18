@@ -7,7 +7,7 @@ namespace vr
 // Absolute edits are consumed once, unlike held shortcut keys.
 struct PanelEdits
 {
-    std::optional<float> extinction, albedo, phase, gain, visibility_exponent;
+    std::optional<float> extinction, albedo, phase, gain;
     std::optional<float> azimuth, elevation, intensity, ambient, exposure;
     std::optional<unsigned> slice;
 };
@@ -42,6 +42,7 @@ struct InputState
     bool fog_phase_down = false, fog_phase_up = false;
     bool fog_light_down = false, fog_light_up = false;
     bool reset_fog_optics = false;
+    bool toggle_additive_shafts = false; // One-shot panel action.
     bool density_slice_previous = false, density_slice_next = false;
     bool exposure_down = false, exposure_up = false, reset_exposure = false;
     bool tone_mapping_key = false;
