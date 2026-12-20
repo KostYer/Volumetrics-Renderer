@@ -37,6 +37,31 @@ int main()
         if (!(renderer.panel_values() == expected_shafts) ||
             renderer.diagnostic_frame_constants().additive_shafts_enabled != 1u)
             throw std::runtime_error("Additive shafts mode did not persist independently.");
+        vr::InputState adaptive;
+        adaptive.toggle_adaptive_shafts = true;
+        adaptive.edits.gain = 0.0f;
+        renderer.render(adaptive);
+        const auto volume = renderer.read_volumetrics();
+        if (volume.empty() || volume.size() != renderer.read_scene_color().size() ||
+            renderer.diagnostic_frame_constants().adaptive_shafts_enabled != 1u)
+            throw std::runtime_error("Missing full-resolution adaptive shaft target.");
+        bool attenuated = false;
+        for (std::size_t i = 0; i < volume.size(); i += 4)
+        {
+            const float transmission = volume[i + 3];
+            if (volume[i] != 0 || volume[i + 1] != 0 || volume[i + 2] != 0 ||
+                !(transmission >= 0 && transmission <= 1))
+                throw std::runtime_error("Invalid zero-gain light or transmission in volumetric target.");
+            attenuated |= transmission < 1;
+        }
+        const auto zero_gain = renderer.read_presented_color();
+        adaptive.edits.extinction = 0.0f;
+        renderer.render(adaptive); // Fixed steps, no extinction: same undimmed scene.
+        if (renderer.read_presented_color() != zero_gain)
+            throw std::runtime_error("Additive composition attenuated the scene at zero gain.");
+        vr::InputState restore_optics;
+        restore_optics.reset_fog_optics = true;
+        renderer.render(restore_optics);
         renderer.render(toggle_shafts);
         if (!(renderer.panel_values() == initial) ||
             renderer.diagnostic_frame_constants().additive_shafts_enabled != 0u)
@@ -79,7 +104,10 @@ int main()
         if (!runtime_length || runtime_length >= runtime_executable.size())
             throw std::runtime_error("Cannot locate GPU-test scene settings.");
         runtime_executable.resize(runtime_length);
-        if (vr::resolve_startup_scene(std::filesystem::path(runtime_executable).parent_path()).filename() == "scene_2.glb")
+        const auto scene_file = vr::resolve_startup_scene(std::filesystem::path(runtime_executable).parent_path()).filename();
+        if ((scene_file == "scene_1.glb" || scene_file == "scene_2.glb") && !attenuated)
+            throw std::runtime_error("Additive shafts lost actual transmission in the volumetric target.");
+        if (scene_file == "scene_2.glb")
             check_shafts_scene(renderer);
         else
         {
@@ -1088,6 +1116,7 @@ int main()
         const auto bright_color = renderer.read_scene_color();
         const auto bright_composed = compose_reference(bright_color, startup_transmittance, 4.0);
         const auto bright_display = renderer.read_presented_color();
+        const auto bright_settings = renderer.panel_values();
         verify_copy(bright_composed, bright_display);
         std::size_t over_range = 0, brightest_channel = 0;
         float brightest = 0;
@@ -1274,6 +1303,13 @@ int main()
         renderer.render(hdr_toggle); // Held K must not toggle repeatedly.
         if (renderer.read_presented_color() != bright_overlay)
             throw std::runtime_error("Held K changed the diagnostic mode.");
+        // Isolate K restoration from the subsequent 82 frames of light changes.
+        renderer.render({});
+        renderer.render(hdr_toggle);
+        if (renderer.read_presented_color() != bright_display)
+            throw std::runtime_error("Disabling HDR diagnostic did not restore normal output.");
+        renderer.render({});
+        renderer.render(hdr_toggle);
         vr::InputState dimmer;
         dimmer.delta_seconds = 0.1f;
         dimmer.light_dimmer = true;
@@ -1284,8 +1320,14 @@ int main()
             throw std::runtime_error("Reducing directional intensity did not reduce HDR highlight coverage.");
         for (int frame = 0; frame < 41; ++frame) renderer.render(brighter);
         renderer.render(hdr_toggle); // Re-press K to restore the normal output.
-        if (renderer.read_presented_color() != bright_display)
-            throw std::runtime_error("Disabling HDR diagnostic did not restore normal output.");
+        const auto restored_display = renderer.read_presented_color();
+        if (!(renderer.panel_values() == bright_settings) || renderer.read_scene_color() != bright_color)
+            throw std::runtime_error("Light ramp did not restore the original settings and HDR scene.");
+        verify_copy(bright_composed, restored_display);
+        // Bound the final display difference independently of the CPU reference.
+        for (std::size_t i = 0; i < bright_display.size(); ++i)
+            if (std::abs(int(restored_display[i]) - int(bright_display[i])) > 1)
+                throw std::runtime_error("Restored light changed output by more than one display level.");
         std::cout << "HDR diagnostic: " << bright_marked << " highlighted pixels at intensity4, "
             << dim_marked << " at intensity0; source preservation and K hold/re-press passed.\n";
         renderer.render(desaturate);

@@ -339,6 +339,11 @@ void Renderer::create_lit_mesh_pipeline()
     fullscreen_desc.PS = {preview_shader->GetBufferPointer(), preview_shader->GetBufferSize()};
     throw_if_failed(device_->CreateGraphicsPipelineState(&fullscreen_desc, IID_PPV_ARGS(&shadow_preview_pipeline_state_)),
         "Failed to create shadow depth preview pipeline.");
+    const auto volume_shader = compile_shader(scene_output_shader_source, "volumetric_pixel", "ps_5_0");
+    fullscreen_desc.RTVFormats[0] = scene_color_format;
+    fullscreen_desc.PS = {volume_shader->GetBufferPointer(), volume_shader->GetBufferSize()};
+    throw_if_failed(device_->CreateGraphicsPipelineState(&fullscreen_desc, IID_PPV_ARGS(&volumetric_pipeline_state_)),
+        "Failed to create volumetric integration pipeline.");
 }
 
 ID3D12PipelineState* Renderer::current_pipeline_state() const

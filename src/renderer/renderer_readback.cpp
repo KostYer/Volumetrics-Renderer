@@ -31,9 +31,8 @@ std::vector<float> Renderer::read_density_volume()
     return depth_values(read_texture(density_texture_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE));
 }
 
-std::vector<float> Renderer::read_scene_color()
+static std::vector<float> decode_hdr(const std::vector<std::uint8_t>& bytes)
 {
-    const auto bytes = read_texture(scene_color_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     std::vector<float> channels(bytes.size() / sizeof(std::uint16_t));
     for (std::size_t channel = 0; channel < channels.size(); ++channel)
     {
@@ -42,6 +41,16 @@ std::vector<float> Renderer::read_scene_color()
         channels[channel] = DirectX::PackedVector::XMConvertHalfToFloat(half);
     }
     return channels;
+}
+
+std::vector<float> Renderer::read_scene_color()
+{
+    return decode_hdr(read_texture(scene_color_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE));
+}
+
+std::vector<float> Renderer::read_volumetrics()
+{
+    return decode_hdr(read_texture(volumetrics_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE));
 }
 
 std::vector<std::uint8_t> Renderer::read_presented_color()

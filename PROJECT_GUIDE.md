@@ -162,9 +162,23 @@ Reference only: local `shaft_fixes` commit `3a3db5c` on base `2b45d9e`; external
 
 Keep IDs stable. No standalone S.2 (broad haze), S.4, S.7, S.8 or S.9. Width, height and local boost remain deferred pending matched evidence. No halo, sun disk, bloom or spotlight port.
 
+### What I would prioritize in our renderer
+
+Performance priorities, not new lesson gates. Compare matched views, settings and resolutions on both scenes. Use GPU timings for pass costs; F10 includes presentation and VSync.
+
+| Priority | Improvement | Reason / decision criterion |
+| --- | --- | --- |
+| 1 | Keep the fully shadowed center early return | Skips eight unneeded comparisons. Reported adaptive frame time fell from 136 to 30 ms in the tested view. |
+| 2 | Dedicated full-resolution volumetric pass | Isolate integration from display processing and establish a quality reference. Extra texture traffic may cost time. |
+| 3 | Half-resolution integration with depth-aware upsampling | March a quarter as many rays; check wall bands, thin foliage and light leaks before adopting. |
+| 4 | Per-pass GPU timestamps | Measure integration, reconstruction and composite separately, starting before judging the resolution experiment. |
+| 5 | Profile sampling and shader variants | Optimize measured hotspots rather than counting branches. |
+| 6 | Temporal accumulation | Try fewer samples only if motion, disocclusion and animated density remain stable. |
+| 7 | Conditional epipolar sampling experiment | If ray count still dominates, test sparse rays along projected light lines with extra samples at depth breaks. Keep only if selection + marching + reconstruction beat the best simpler path at matched quality, including moving foliage silhouettes and off-screen light views. |
+
 ## Rendering pipeline
 
-Blender scenes are exported as GLB files and loaded at startup. The renderer draws directional shadow depth, then shades opaque/cutout geometry into HDR scene color and camera depth. A fullscreen pass integrates fog up to the visible geometry, composites transmission and scattered light with scene color, and applies the selected output processing. Debug views expose intermediate results.
+Blender scenes are exported as GLB files and loaded at startup. Directional shadow depth → opaque/cutout HDR scene color and camera depth → full-resolution volumetric integration → fullscreen composition and display processing. `volumetric_pixel` writes linear added light (RGB) and actual transmission (A) to RGBA16F. Output loads the matching texel before exposure: original fog uses `scene * A + RGB`, additive shafts use `scene + RGB`. Both preserve scene alpha. `I` reads transmission, while density slice, camera depth and ray-only views skip integration. The two lighting modes share one march, not two passes.
 
 Fog currently receives directional illumination with an adjustable phase function, scene-shadow visibility and light-path fog attenuation at each march sample. Point/spot fog scattering is planned. Surface lighting deliberately remains non-PBR, and the fog light multiplier is artistic tuning for the current relative light units.
 
@@ -317,6 +331,7 @@ Generated normal-map tangent meshes are cached in `.renderer-cache/tangents/` be
 <summary>Active block, exact learner progress, and verification evidence</summary>
 
 - **Active S.3 — Separate beams through sunlit gaps (2026-12-18).** S.2 standalone practical and planned question withdrawn by request, unverified, not passed. Experimental tree captures 3/4 show broad haze even with fade; 7 darkens silhouettes; 9 shows warm beams but combines several changes. Gap selection alone is a hypothesis to test, not a verified result.
+  - **Dedicated pass utility (2026-12-20):** Assistant split full-resolution integration from output on `feature/dedicated-volumetric-pass`. UTF-8 debug-directx build and GPU smoke on scenes 1 and 2 passed, including runtime shader compilation, zero-gain additive composition, transmission readback and resize. The tree HDR test initially saw 22 vs 23 after a light ramp with matching settings and scene color; cause not established. K alone passed byte-for-byte; the ramp now checks exact settings and scene color and allows one display level vs both captured output and CPU reference. No matched visual comparison or speedup claim; 30 ms predates this change. S.3 practical and quiz unchanged.
   - **S.3 diagnostic (2026-12-18):** Learner reports adaptive marching fixed the wall bands. Retain Fog → Adaptive shaft steps (off by default, c19.y). Assistant implemented `shaft_step_count(world_direction * ray_length)` in `D:/Gamedev/CppLearnRendering/shaders/sceneOutputPS.hlsl::integrate_fog` for additive shafts only; original fog and I stay at 64. Orthographic projection of the clipped displacement omits translation; midpoint weights use `ray_length / steps`. No mask/filter changes or independent visual confirmation.
   - **Utility and cost:** Uniform startup; GPU checks adapted to select Noise 4 after checking Uniform. Learner reports 23 ms fixed vs 136 ms adaptive (~5.9x whole-frame time, including VSync, not isolated GPU timing). Added Debug → Frame timing (F10) button sharing the shortcut handler. No assistant build/smoke during review; button not runtime verified. Practical review still active below; no new assignment or quiz.
   - **S.3 optimization 1:** Assistant added an exact-zero center visibility early return before the eight additive shaft neighbor comparisons in `directional_shadow_visibility`. Positive visibility, step counts and original fog unchanged. Learner reports adaptive frame time fell from 136 ms to 30 ms (>30 FPS, ~78% less frame time). The 23 ms fixed baseline predates the change. No independent build or timing check; post-change visual parity not yet confirmed.

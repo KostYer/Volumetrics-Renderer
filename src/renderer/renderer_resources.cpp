@@ -246,6 +246,9 @@ void Renderer::create_scene_target_srvs()
     srv_desc.Texture2D.ResourceMinLODClamp = 0.0f;
 
     device_->CreateShaderResourceView(scene_color_.Get(), &srv_desc, srv_heap_->GetCPUDescriptorHandleForHeapStart());
+    auto volume_srv = srv_heap_->GetCPUDescriptorHandleForHeapStart();
+    volume_srv.ptr += volumetric_srv_index_ * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    device_->CreateShaderResourceView(volumetrics_.Get(), &srv_desc, volume_srv);
     srv_desc.Format = DXGI_FORMAT_R32_FLOAT;
     auto depth_srv = srv_heap_->GetCPUDescriptorHandleForHeapStart();
     depth_srv.ptr += 2 * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -255,9 +258,10 @@ void Renderer::create_scene_target_srvs()
 void Renderer::create_srv_heap()
 {
     D3D12_DESCRIPTOR_HEAP_DESC srv_heap_desc{};
-    // Scene color, shadow depth, camera depth, white, imported images, then density.
+    // Scene color, shadow depth, camera depth, white, imported images, density, volumetrics.
     density_srv_index_ = static_cast<UINT>(4 + pending_images_.size());
-    srv_heap_desc.NumDescriptors = density_srv_index_ + 1;
+    volumetric_srv_index_ = density_srv_index_ + 1;
+    srv_heap_desc.NumDescriptors = volumetric_srv_index_ + 1;
     srv_heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     srv_heap_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 
