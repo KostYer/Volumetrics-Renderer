@@ -7,6 +7,8 @@ SamplerComparisonState shadow_point_sampler : register(s1);
 
 // Camera depth uses the same pixel grid as scene color, with no filtering.
 Texture2D<float> camera_depth : register(t2);
+// Fullscreen output reuses the geometry roughness slot after integration.
+Texture2D<float4> volumetric_texture : register(t3);
 
 Texture3D<float> fog_density_texture : register(t5);
 SamplerState fog_density_sampler : register(s5); // Linear, clamp, mip0 only.
@@ -429,10 +431,10 @@ FogIntegration fog_ray_result(float2 uv, float2 pixel_position)
     return integrate_fog(world_direction, enter_distance, exit_distance);
 }
 
-float4 fog_interval_preview(float2 uv, float2 pixel_position)
+float4 volumetric_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET
 {
-    float transmittance = fog_ray_result(uv, pixel_position).transmittance;
-    return float4(transmittance, transmittance, transmittance, 1);
+    const FogIntegration fog = fog_ray_result(uv, position.xy);
+    return float4(fog.added_light, fog.transmittance);
 }
 
 cbuffer OutputSettings : register(b2)
@@ -488,26 +490,18 @@ float4 apply_exposure(float4 color)
     return float4(resultColor, color.a);
 }
 
-float4 apply_fog(float4 color, float2 uv, float2 pixel_position)
+float4 apply_fog(float4 color, float2 pixel_position)
 {
-    FogIntegration fog = fog_ray_result(uv, pixel_position);
-    
-    if (additive_shafts_enabled)
-    {
-        float3 result = color.rgb + fog.added_light;
-        return float4(result,color.a);
-    }
-    
-  
-    float3 result = color.rgb * fog.transmittance + fog.added_light;
-    return float4(result,color.a);
+    const float4 fog = volumetric_texture.Load(int3(int2(pixel_position), 0));
+    const float scene_weight = additive_shafts_enabled != 0 ? 1.0 : fog.a;
+    return float4(color.rgb * scene_weight + fog.rgb, color.a);
 }
 
 
 float4 desaturate_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET
 {
     float4 color = scene_texture.Sample(scene_sampler, uv);
-    color = apply_fog(color, uv, position.xy);
+    color = apply_fog(color, position.xy);
     color = apply_exposure(color);
 
     float gray = dot(color.rgb, float3(0.2126f, 0.7152f, 0.0722f));
@@ -521,7 +515,11 @@ float4 desaturate_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : 
 
 float4 scene_output_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET
 {
-    if (fog_interval_preview_enabled > 0.5) return fog_interval_preview(uv, position.xy);
+    if (fog_interval_preview_enabled > 0.5)
+    {
+        const float transmission = volumetric_texture.Load(int3(int2(position.xy), 0)).a;
+        return float4(transmission.xxx, 1.0);
+    }
     if (ray_preview_enabled > 0.5)
     {
         float3 direction = camera_ray_direction(uv);
@@ -534,7 +532,7 @@ float4 scene_output_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) 
     
     float4 sceneColor = scene_texture.Sample(scene_sampler, uv);
     
-    sceneColor = apply_fog(sceneColor, uv, position.xy);
+    sceneColor = apply_fog(sceneColor, position.xy);
     
     float4 scene_exposed = apply_exposure(sceneColor);
     float4 scene_color_tone_mapped = apply_tone_mapping(scene_exposed);

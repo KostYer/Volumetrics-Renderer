@@ -164,7 +164,7 @@ void Renderer::create_window_size_dependent_resources()
 {
     create_render_targets();
     create_depth_stencil();
-    create_scene_color_target();
+    create_hdr_targets();
     update_viewport_and_scissor();
 }
 
@@ -388,12 +388,6 @@ void Renderer::render(const InputState& input)
 
     ID3D12DescriptorHeap* fullscreen_heaps[] = {srv_heap_.Get(), material_sampler_heap_.Get()};
     command_list_->SetDescriptorHeaps(2, fullscreen_heaps);
-    command_list_->SetPipelineState(density_slice_preview_enabled_
-        ? density_slice_pipeline_state_.Get()
-        : camera_depth_preview_enabled_
-        ? camera_depth_preview_pipeline_state_.Get()
-        : (desaturate && !ray_preview_enabled_ && !fog_interval_preview_enabled_)
-            ? fullscreen_pipeline_state_.Get() : copy_pipeline_state_.Get());
     const auto color_srv = srv_heap_->GetGPUDescriptorHandleForHeapStart();
     auto camera_depth_srv = color_srv;
     camera_depth_srv.ptr += 2 * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -421,9 +415,24 @@ void Renderer::render(const InputState& input)
     fog_box_constants_.preview_enabled = fog_interval_preview_enabled_ ? 1.0f : 0.0f;
     command_list_->SetGraphicsRoot32BitConstants(12, 20, &fog_box_constants_, 0); // b4
     command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    command_list_->DrawInstanced(3, 1, 0, 0);
 
-    if (shadow_preview_enabled_ && !density_slice_preview_enabled_) draw_shadow_preview(render_target_view);
+    // Transmission precedes ray preview. A shadow preview replaces the entire output.
+    const bool show_shadow = shadow_preview_enabled_ && !density_slice_preview_enabled_;
+    if (!show_shadow && !density_slice_preview_enabled_ && !camera_depth_preview_enabled_ &&
+        (!ray_preview_enabled_ || fog_interval_preview_enabled_))
+        draw_volumetrics();
+
+    auto volume_srv = color_srv;
+    volume_srv.ptr += volumetric_srv_index_ * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    command_list_->SetGraphicsRootDescriptorTable(7, volume_srv); // t3: integrated light + transmission
+    command_list_->SetPipelineState(density_slice_preview_enabled_
+        ? density_slice_pipeline_state_.Get()
+        : camera_depth_preview_enabled_
+        ? camera_depth_preview_pipeline_state_.Get()
+        : (desaturate && !ray_preview_enabled_ && !fog_interval_preview_enabled_)
+            ? fullscreen_pipeline_state_.Get() : copy_pipeline_state_.Get());
+    if (show_shadow) draw_shadow_preview(render_target_view);
+    else command_list_->DrawInstanced(3, 1, 0, 0);
 
      D3D12_RESOURCE_BARRIER to_present = transition_barrier(
        render_targets_[frame_index_].Get(),
@@ -441,6 +450,25 @@ void Renderer::render(const InputState& input)
     last_presented_buffer_ = frame_index_;
     throw_if_failed(swap_chain_->Present(1, 0), "Failed to present swap chain.");
     frame_index_ = swap_chain_->GetCurrentBackBufferIndex();
+}
+
+void Renderer::draw_volumetrics()
+{
+    // Same viewport and fullscreen inputs as output. Every pixel writes, including misses.
+    auto write = transition_barrier(volumetrics_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+        D3D12_RESOURCE_STATE_RENDER_TARGET);
+    command_list_->ResourceBarrier(1, &write);
+    auto volume_rtv = scene_color_target_view();
+    volume_rtv.ptr += rtv_descriptor_size_;
+    command_list_->OMSetRenderTargets(1, &volume_rtv, FALSE, nullptr);
+    command_list_->SetPipelineState(volumetric_pipeline_state_.Get());
+    command_list_->DrawInstanced(3, 1, 0, 0);
+
+    const auto back_buffer = current_render_target_view();
+    command_list_->OMSetRenderTargets(1, &back_buffer, FALSE, nullptr);
+    auto read = transition_barrier(volumetrics_.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
+        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    command_list_->ResourceBarrier(1, &read);
 }
 
 void Renderer::resize(UINT width, UINT height)
@@ -476,8 +504,8 @@ void Renderer::resize(UINT width, UINT height)
 
     create_render_targets();
     create_depth_stencil();
-    create_scene_color_target();
-    // Refresh both replacement targets in their existing SRV slots.
+    create_hdr_targets();
+    // Refresh scene color, depth and volumetrics in their existing SRV slots.
     create_scene_target_srvs();
     update_viewport_and_scissor();
 }
@@ -485,7 +513,7 @@ void Renderer::resize(UINT width, UINT height)
 void Renderer::create_render_targets()
 {
     D3D12_DESCRIPTOR_HEAP_DESC rtv_heap_desc{};
-    rtv_heap_desc.NumDescriptors = frame_count + 1;
+    rtv_heap_desc.NumDescriptors = frame_count + 2; // Back buffers, scene color, volumetrics.
     rtv_heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
     rtv_heap_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
 
@@ -561,7 +589,7 @@ void Renderer::create_depth_stencil()
     device_->CreateDepthStencilView(depth_stencil_.Get(), &dsv_desc, current_depth_stencil_view());
 }
  
-void Renderer::create_scene_color_target()
+void Renderer::create_hdr_targets()
 {
     D3D12_HEAP_PROPERTIES heap_properties{};
     heap_properties.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -600,10 +628,14 @@ void Renderer::create_scene_color_target()
         "Failed to create scene color target");
     
     
-    UINT index = frame_count;
-    D3D12_CPU_DESCRIPTOR_HANDLE rtv_handle = rtv_heap_->GetCPUDescriptorHandleForHeapStart();
-    rtv_handle.ptr += rtv_descriptor_size_ * index;
+    auto rtv_handle = scene_color_target_view();
     device_->CreateRenderTargetView(scene_color_.Get(), nullptr, rtv_handle);
+
+    throw_if_failed(device_->CreateCommittedResource(&heap_properties, D3D12_HEAP_FLAG_NONE,
+        &color_desc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, IID_PPV_ARGS(&volumetrics_)),
+        "Failed to create volumetric integration target.");
+    rtv_handle.ptr += rtv_descriptor_size_;
+    device_->CreateRenderTargetView(volumetrics_.Get(), nullptr, rtv_handle);
 
 } 
 

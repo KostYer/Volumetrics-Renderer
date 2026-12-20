@@ -52,12 +52,14 @@ public:
     }
     // RGBA floats decoded from the scene target; values above 1 are preserved.
     std::vector<float> read_scene_color();
+    std::vector<float> read_volumetrics();
     std::vector<std::uint8_t> read_presented_color();
 
 private:
     void create_density_texture();
     ComPtr<ID3D12Resource> density_texture_;
     UINT density_srv_index_ = 0;
+    UINT volumetric_srv_index_ = 0;
     UINT density_slice_index_ = density_texture_size / 2;
     float density_frequency_ = density_noise_frequency;
     bool density_uniform_ = true; // Start uniform for shaft comparisons; F selects noise 4.
@@ -121,7 +123,8 @@ private:
     void prepare_rtv_heap();
     void create_render_targets();
     void create_depth_stencil();
-    void create_scene_color_target();
+    void create_hdr_targets();
+    void draw_volumetrics();
     void create_command_recording_objects();
     void create_lit_mesh_pipeline();
     void update_viewport_and_scissor();
@@ -166,12 +169,14 @@ private:
     std::array<ComPtr<ID3D12Resource>, frame_count> render_targets_;
     ComPtr<ID3D12Resource> depth_stencil_;
     ComPtr<ID3D12Resource> scene_color_;
+    ComPtr<ID3D12Resource> volumetrics_;
     // Existing #3F3F3F display gray unless overridden by the scene's INI.
     float clear_color_[4] = {0.052306545f, 0.052306545f, 0.052306545f, 1.0f};
     std::array<FrameResources, frame_count> frame_resources_;
     ComPtr<ID3D12GraphicsCommandList> command_list_;
     ComPtr<ID3D12RootSignature> root_signature_;
     ComPtr<ID3D12PipelineState> back_cull_pipeline_state_;
+    ComPtr<ID3D12PipelineState> volumetric_pipeline_state_;
     ComPtr<ID3D12PipelineState> no_cull_pipeline_state_;
     std::vector<MeshGeometry> scene_meshes_;
     std::vector<DrawItem> draw_items_;
