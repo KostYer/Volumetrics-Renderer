@@ -21,6 +21,11 @@ std::vector<float> Renderer::read_shadow_depth()
     return depth_values(read_texture(shadow_depth_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE));
 }
 
+std::vector<float> Renderer::read_shaft_depth()
+{
+    return depth_values(read_texture(shaft_depth_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE));
+}
+
 std::vector<float> Renderer::read_camera_depth()
 {
     return depth_values(read_texture(depth_stencil_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE));

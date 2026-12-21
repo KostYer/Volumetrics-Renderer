@@ -45,6 +45,7 @@ public:
     bool validate_debug_layer();
     // Diagnostic readback; waits for the GPU. Not used by the interactive render loop.
     std::vector<float> read_shadow_depth();
+    std::vector<float> read_shaft_depth();
     std::vector<float> read_camera_depth();
     std::vector<float> read_density_volume();
     // CPU snapshot for independent diagnostic references; does not execute a shader.
@@ -62,6 +63,7 @@ private:
     ComPtr<ID3D12Resource> density_texture_;
     UINT density_srv_index_ = 0;
     UINT volumetric_srv_index_ = 0;
+    UINT shaft_depth_srv_index_ = 0;
     UINT density_slice_index_ = density_texture_size / 2;
     float density_frequency_ = density_noise_frequency;
     bool density_uniform_ = true; // Start uniform for shaft comparisons; F selects noise 4.
@@ -101,6 +103,8 @@ private:
     void draw_shadow_preview(D3D12_CPU_DESCRIPTOR_HANDLE target);
     static constexpr UINT shadow_map_size = 2048;
     ComPtr<ID3D12Resource> shadow_depth_;
+    ComPtr<ID3D12Resource> shaft_depth_;
+    ComPtr<ID3D12DescriptorHeap> shaft_rtv_heap_;
     ComPtr<ID3D12DescriptorHeap> shadow_dsv_heap_;
     ComPtr<ID3D12PipelineState> shadow_pipeline_state_;
     ComPtr<ID3D12PipelineState> shadow_preview_pipeline_state_;

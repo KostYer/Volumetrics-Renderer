@@ -413,6 +413,7 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
         std::vector<const cgltf_node*> pending;
         for (cgltf_size i = selected->nodes_count; i > 0; --i) pending.push_back(selected->nodes[i - 1]);
         std::vector<bool> visited(data->nodes_count, false);
+        bool has_shaft_selection = false;
         while (!pending.empty())
         {
             const cgltf_node* node = pending.back();
@@ -428,9 +429,12 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
             if (node->mesh && !fog_box)
             {
                 const StaticTransform transform(*node);
+                const auto shafts = gltf_extras_bool(node->extras.data, "vr_generate_shafts");
+                has_shaft_selection |= shafts.has_value();
                 for (cgltf_size i = 0; i < node->mesh->primitives_count; ++i)
                 {
                     ImportedMesh mesh;
+                    mesh.generates_shafts = shafts.value_or(false);
                     mesh.name = node->name ? node->name : "Mesh";
                     const auto& primitive = node->mesh->primitives[i];
                     mesh.geometry = decode_primitive(primitive, transform,
@@ -449,6 +453,9 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
             for (cgltf_size i = node->children_count; i > 0; --i) pending.push_back(node->children[i - 1]);
         }
         require(!result.meshes.empty(), "Selected scene contains no triangle meshes.");
+        // Legacy scenes without selection metadata retain all shadow casters.
+        if (!has_shaft_selection)
+            for (auto& mesh : result.meshes) mesh.generates_shafts = true;
         return result;
     }
     catch (const std::exception& error)

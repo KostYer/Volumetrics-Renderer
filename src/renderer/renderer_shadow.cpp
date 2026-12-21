@@ -45,6 +45,23 @@ void Renderer::create_shadow_resources()
     auto handle = srv_heap_->GetCPUDescriptorHandleForHeapStart();
     handle.ptr += device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     device_->CreateShaderResourceView(shadow_depth_.Get(), &srv, handle);
+
+    // Fixed-size companion target, independent of the window-size RTV heap.
+    heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    throw_if_failed(device_->CreateDescriptorHeap(&heap_desc, IID_PPV_ARGS(&shaft_rtv_heap_)),
+        "Failed to create shaft depth RTV heap.");
+    desc.Format = DXGI_FORMAT_R32_FLOAT;
+    desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    D3D12_CLEAR_VALUE empty{};
+    empty.Format = desc.Format;
+    empty.Color[0] = 1.0f;
+    throw_if_failed(device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &empty, IID_PPV_ARGS(&shaft_depth_)),
+        "Failed to create shaft blocker texture.");
+    device_->CreateRenderTargetView(shaft_depth_.Get(), nullptr, shaft_rtv_heap_->GetCPUDescriptorHandleForHeapStart());
+    handle = srv_heap_->GetCPUDescriptorHandleForHeapStart();
+    handle.ptr += shaft_depth_srv_index_ * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    device_->CreateShaderResourceView(shaft_depth_.Get(), &srv, handle);
 }
 
 void Renderer::render_shadow_depth()
@@ -53,7 +70,13 @@ void Renderer::render_shadow_depth()
         D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     command_list_->ResourceBarrier(1, &barrier);
     const auto dsv = shadow_dsv_heap_->GetCPUDescriptorHandleForHeapStart();
-    command_list_->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
+    auto shaft_barrier = transition_barrier(shaft_depth_.Get(),
+        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    command_list_->ResourceBarrier(1, &shaft_barrier);
+    const auto rtv = shaft_rtv_heap_->GetCPUDescriptorHandleForHeapStart();
+    command_list_->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
+    constexpr float empty[] = {1.0f, 0.0f, 0.0f, 0.0f};
+    command_list_->ClearRenderTargetView(rtv, empty, 0, nullptr);
     command_list_->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
     const D3D12_VIEWPORT viewport{0, 0, float(shadow_map_size), float(shadow_map_size), 0, 1};
     const D3D12_RECT scissor{0, 0, LONG(shadow_map_size), LONG(shadow_map_size)};
@@ -77,6 +100,9 @@ void Renderer::render_shadow_depth()
         command_list_->DrawIndexedInstanced(item.mesh->index_count, 1, 0, 0, 0);
     }
     command_list_->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
+    shaft_barrier = transition_barrier(shaft_depth_.Get(),
+        D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    command_list_->ResourceBarrier(1, &shaft_barrier);
     barrier = transition_barrier(shadow_depth_.Get(),
         D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     command_list_->ResourceBarrier(1, &barrier);

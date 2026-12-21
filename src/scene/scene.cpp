@@ -28,6 +28,7 @@ void Scene::set_imported_geometry(const ImportedScene& imported, float aspect_ra
     {
         objects_[index].mesh_index = index;
         objects_[index].material_index = imported.meshes[index].material_index;
+        objects_[index].generates_shafts = imported.meshes[index].generates_shafts;
     }
 
     // A useful initial view of this static scene; preserve authored geometry scale.

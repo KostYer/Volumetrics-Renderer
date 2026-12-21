@@ -128,7 +128,8 @@ void Renderer::write_draw_constants(
     const ObjectTransform& object,
     const Material& material)
 {
-    const DrawConstants constants = make_draw_constants(object, material);
+    DrawConstants constants = make_draw_constants(object, material);
+    constants.leaf_params[2] = scene_.objects()[draw_index].generates_shafts ? 1.0f : 0.0f;
        
     std::memcpy(
         current_frame_resources().draw_constants + (static_cast<std::size_t>(draw_index) * draw_constant_stride),

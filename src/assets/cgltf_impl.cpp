@@ -14,7 +14,8 @@
 
 namespace vr
 {
-bool gltf_extras_has_string(const char* json, const char* key, const char* value)
+template<class Predicate>
+static bool match_property(const char* json, const char* key, Predicate test)
 {
     if (!json) return false;
     const auto length = std::strlen(json);
@@ -36,10 +37,30 @@ bool gltf_extras_has_string(const char* json, const char* key, const char* value
     int index = 1;
     for (int property = 0; property < tokens[0].size && index + 1 < count; ++property)
     {
-        if (matches(tokens[index], key)) return matches(tokens[index + 1], value);
+        if (matches(tokens[index], key)) return test(tokens[index + 1], matches);
         index = cgltf_skip_json(tokens.data(), index + 1);
         if (index < 0) return false;
     }
     return false;
+}
+
+bool gltf_extras_has_string(const char* json, const char* key, const char* value)
+{
+    return match_property(json, key, [&](const auto& token, const auto& matches) {
+        return matches(token, value);
+    });
+}
+
+std::optional<bool> gltf_extras_bool(const char* json, const char* key)
+{
+    std::optional<bool> result;
+    match_property(json, key, [&](const auto& token, const auto&) {
+        if (token.type != JSMN_PRIMITIVE) return false;
+        const std::string literal(json + token.start, token.end - token.start);
+        if (literal == "true" || literal == "1") result = true;
+        if (literal == "false" || literal == "0") result = false;
+        return result.has_value();
+    });
+    return result;
 }
 }

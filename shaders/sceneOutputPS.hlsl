@@ -9,6 +9,8 @@ SamplerComparisonState shadow_point_sampler : register(s1);
 Texture2D<float> camera_depth : register(t2);
 // Fullscreen output reuses the geometry roughness slot after integration.
 Texture2D<float4> volumetric_texture : register(t3);
+// Reuse the normal-map slot for eligible blockers, never for sun visibility.
+Texture2D<float> shaft_blocker_depth : register(t4);
 
 Texture3D<float> fog_density_texture : register(t5);
 SamplerState fog_density_sampler : register(s5); // Linear, clamp, mip0 only.
@@ -111,7 +113,7 @@ float directional_shadow_visibility(float3 world_position)
         for (int i = 0; i < OFFSET_COUNT; ++i)
         {
             const float2 sample_uv = shadow_uv + offsets[i] * texel_size;
-            const float sample_visibility = directional_shadow_map.SampleCmpLevelZero(
+            const float sample_visibility = shaft_blocker_depth.SampleCmpLevelZero(
                 shadow_point_sampler, sample_uv, receiver_depth - shadow_bias);
             const float sample_occlusion = 1.0 - sample_visibility;
             

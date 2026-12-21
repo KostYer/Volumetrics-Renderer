@@ -88,7 +88,7 @@ struct DrawConstants
     float model[4][4];
     float color_tint[4];
     float material_params[4]; // X=alpha cutoff, Y=double-sided, Z=roughness, W=normal scale (0 if absent).
-    float leaf_params[4]; // X=autumn recolor enabled; Y=world-space noise scale; ZW reserved.
+    float leaf_params[4]; // X=autumn recolor; Y=noise scale; Z=shaft caster (any material).
 };
 
 static_assert(std::is_standard_layout_v<DrawConstants>);

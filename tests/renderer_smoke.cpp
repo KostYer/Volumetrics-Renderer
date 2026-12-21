@@ -160,6 +160,26 @@ int main()
             throw std::runtime_error("Cannot locate GPU-test scene settings.");
         runtime_executable.resize(runtime_length);
         const auto scene_file = vr::resolve_startup_scene(std::filesystem::path(runtime_executable).parent_path()).filename();
+        if (scene_file == "scene_1.glb" || scene_file == "scene_2.glb")
+        {
+            const auto shadows = renderer.read_shadow_depth();
+            const auto blockers = renderer.read_shaft_depth();
+            if (shadows.empty() || blockers.size() != shadows.size() || lit_pixels == 0)
+                throw std::runtime_error("Missing shadow maps or additive shaft light.");
+            std::size_t selected = 0, excluded = 0;
+            for (std::size_t i = 0; i < shadows.size(); ++i)
+            {
+                if (blockers[i] == 1.0f)
+                    excluded += shadows[i] < 1.0f;
+                else if (shadows[i] < 1.0f && std::abs(blockers[i] - shadows[i]) < 0.00001f)
+                    ++selected;
+                else
+                    throw std::runtime_error("Shaft blocker was not the nearest shadow caster.");
+            }
+            std::cout << "Shaft depth: selected=" << selected << " excluded=" << excluded << std::endl;
+            if (!selected || (excluded > 0) != (scene_file == "scene_1.glb"))
+                throw std::runtime_error("Unexpected shaft caster selection.");
+        }
         if ((scene_file == "scene_1.glb" || scene_file == "scene_2.glb") && !attenuated)
             throw std::runtime_error("Additive shafts lost actual transmission in the volumetric target.");
         if (scene_file == "scene_2.glb")

@@ -20,6 +20,7 @@ struct ImportedMesh
     std::string name;
     MeshData geometry;
     std::size_t material_index = 0;
+    bool generates_shafts = false;
 };
 
 struct ImportedFogBox

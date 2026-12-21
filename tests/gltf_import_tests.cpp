@@ -290,6 +290,14 @@ int main(int argc, char** argv)
             near(parented.meshes[1].geometry.vertices[0].position[2], base.vertices[0].position[2]-4),
             "Parent transform was not applied");
 
+        for (const auto& mesh : baseline.meshes)
+            require(mesh.generates_shafts, "Untagged scene lost legacy shaft casters");
+        write_file(scratch, edit_json(parent_bytes, R"("name":"Cube")",
+            R"("name":"Cube","extras":{"vr_generate_shafts":false})"));
+        const auto no_shafts = vr::load_glb_scene(scratch);
+        for (const auto& mesh : no_shafts.meshes)
+            require(!mesh.generates_shafts, "Explicit false must not enable legacy shaft fallback");
+
         // A tagged parent hides only its own surface, not its ordinary children.
         const auto fog_parent = edit_json(parent_bytes, "\"name\":\"Cube\"",
             R"("name":"Cube","extras":{"nested":{"vr_type":"other"},"vr_type":"fog_box"})");
@@ -374,8 +382,17 @@ int main(int argc, char** argv)
         }
         require(tree_scene.meshes.size() == 7 && tree_scene.images.size() == 13 &&
             tree_scene.materials.size() == 6, "Representative scene parts/color/roughness/normal images changed");
+        bool bark_caster = false, foliage_caster = false;
         for (const auto& mesh : tree_scene.meshes)
+        {
             require(mesh.name != "VolumeMain", "Real fog box was imported as a surface");
+            const auto& name = tree_scene.materials.at(mesh.material_index).name;
+            require(mesh.generates_shafts == (name == "bark" || name == "leaf autumn"),
+                "Only tree parts should generate shafts");
+            bark_caster |= mesh.generates_shafts && name == "bark";
+            foliage_caster |= mesh.generates_shafts && name == "leaf autumn";
+        }
+        require(bark_caster && foliage_caster, "Tree node flag must cover both materials");
         require(tree_scene.fog_boxes.size() == 1 && tree_scene.fog_boxes[0].name == "VolumeMain",
             "Real fog region was not retained");
         const auto& real_box = tree_scene.fog_boxes[0];

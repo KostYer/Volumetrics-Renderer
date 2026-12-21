@@ -266,9 +266,13 @@ float4 sample_base_color(PixelInput input)
 }
 
 // Alpha-tested geometry writes the same silhouette into the light's depth map.
-void shadow_pixel(PixelInput input)
+float shadow_pixel(PixelInput input) : SV_TARGET
 {
     sample_base_color(input);
+    // All draws write ordinary shadow depth. Only the nearest surviving
+    // surface can contribute a blocker to the artistic gap search.
+    const bool generates_shafts = leaf_params.z > 0.5;
+    return generates_shafts ? input.position.z : 1.0;
 }
 
 float get_roughness(PixelInput input)

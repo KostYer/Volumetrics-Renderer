@@ -18,6 +18,7 @@ struct SceneObject
     std::size_t mesh_index = 0;
     std::size_t material_index = 0;
     ObjectTransform transform{};
+    bool generates_shafts = false;
 };
 
 class Scene

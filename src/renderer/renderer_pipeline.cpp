@@ -289,11 +289,11 @@ void Renderer::create_lit_mesh_pipeline()
         device_->CreateGraphicsPipelineState(&pipeline_desc, IID_PPV_ARGS(&no_cull_pipeline_state_)),
         "Failed to create no-cull graphics pipeline state.");
 
-    // Reuse the vertex transform; a depth-only pixel shader preserves MASK silhouettes.
+    // The same alpha test and depth test select both shadow and shaft blockers.
     D3D12_GRAPHICS_PIPELINE_STATE_DESC shadow_desc = pipeline_desc;
     shadow_desc.PS = {shadow_pixel_shader->GetBufferPointer(), shadow_pixel_shader->GetBufferSize()};
-    shadow_desc.NumRenderTargets = 0;
-    shadow_desc.RTVFormats[0] = DXGI_FORMAT_UNKNOWN;
+    shadow_desc.NumRenderTargets = 1;
+    shadow_desc.RTVFormats[0] = DXGI_FORMAT_R32_FLOAT;
     // Include both sides of the authored plane, independently of the camera culling toggle.
     shadow_desc.RasterizerState = rasterizer_state(D3D12_CULL_MODE_NONE);
     shadow_desc.RasterizerState.SlopeScaledDepthBias = 1.0f;

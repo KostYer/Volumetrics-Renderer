@@ -158,7 +158,8 @@ Reference only: local `shaft_fixes` commit `3a3db5c` on base `2b45d9e`; external
 4. **S.3** Separate beams by selecting sunlit gaps beside blockers. Additive composition is supporting math, not a separate lesson. Require a matched mask-only comparison before retaining it.
 5. **S.3 diagnostic (approved 2026-12-18):** compare adaptive ray marching against fixed 64 steps for the wall bands before changing filtering.
 6. **S.6** Filter shadow visibility to soften fine streaks without blurring geometry. Keep IDs stable; this now precedes S.5.
-7. **S.5** Warm shaft tint and gain independent of surface lighting. Only pursue further refinements for demonstrated problems, then return to 8.7 and 8.8.
+7. **S.5** Warm shaft tint and gain independent of surface lighting.
+8. **S.5a** Explicit shaft casters for the reported wall stripes. Preserve full scene occlusion. Then return to 8.7 and 8.8.
 
 Keep IDs stable. No standalone S.2 (broad haze), S.4, S.7, S.8 or S.9. Width, height and local boost remain deferred pending matched evidence. No halo, sun disk, bloom or spotlight port.
 
@@ -295,6 +296,8 @@ The imported scene uses authored base-color factors/textures with non-PBR direct
 
 ## Static GLB import utility
 
+**Selective additive shafts:** Add the Boolean custom property `vr_generate_shafts` to the mesh **object** in Blender and enable **Custom Properties** on GLB export. In scene 1, `Tree_LOD_0` is true, covering both bark and leaf autumn. One explicit true or false (also 1 or 0) on any rendered mesh activates selection: only true objects contribute to gap detection. Untagged scenes retain all casters for compatibility. All surfaces still block sunlight. The property is per object, not inherited by children or shared through a material.
+
 The original scene is preserved as `assets/scenes/scene_0.glb`. Startup selection comes from the repository-root `settings.ini`:
 
 ```ini
@@ -330,9 +333,13 @@ Generated normal-map tangent meshes are cached in `.renderer-cache/tangents/` be
 <details>
 <summary>Active block, exact learner progress, and verification evidence</summary>
 
-- **Active S.5 — Warm shaft tint and gain (2026-12-21).** Assistant implemented controls, frame constants and tests; no learner coding assigned. `D:/Gamedev/CppLearnRendering/src/renderer/renderer_constants.cpp` scales only additive `fog_direct_light` RGB with `std::lerp(1.0f, warm_tint[channel], shaft_warmth_)` and intensity with shaft gain. Existing `integrate_fog` uses RGB × intensity before marching. Compare neutral 0/1 with full warmth and gain 2; zero shaft gain removes added light without dimming surfaces. Original fog bypasses both. Next proposed 8.7 point-light fog; S.3 review remains paused, not passed.
+- **Active S.5a — Selective shaft generation (2026-12-21).** User requested both tree parts to suppress wall-generated stripes. Assistant implemented GLB tags, import, renderer, shaders and tests. No learner coding assigned. `D:/Gamedev/CppLearnRendering/shaders/scene.hlsl::shadow_pixel` writes `generates_shafts ? input.position.z : 1.0` to a companion R32 target under the same depth and alpha tests. `D:/Gamedev/CppLearnRendering/shaders/sceneOutputPS.hlsl::directional_shadow_visibility` uses it only for the eight gap taps. Sun visibility and original fog keep all blockers. A tree shaft can still cross in front of a wall.
+  - **Evidence:** Both GLBs have only Tree_LOD_0 tagged, bark and leaf autumn, with unchanged BIN bytes. UTF-8 debug-directx build, gltf_import and renderer_core passed. GPU smoke logs report runtime shaders, resize and debug-layer success for scenes 1 and 2. Scene 1: 30,346 selected and 1,361,427 excluded shadow texels, nonzero shafts. Scene 2: 1,230,672 selected, none excluded. Logs: `D:/Gamedev/CppLearnRendering/out/select-f4e24d8c8cee4e4fad357435a5f91941/`. Only comments and docs changed afterward. No visual confirmation of the marked view. S.3 remains paused; 8.7 proposed next.
+  - **Verification 0/1**, no answer yet. **Question 1/1:** "An untagged wall completely blocks the sun at a fog sample, but nearby tagged leaves give it a positive gap weight. What shaft light should that sample add, and which map determines why?"
+
+- **Completed S.5 — Warm shaft tint and gain (2026-12-21).** Assistant implemented controls, frame constants and tests; no learner coding assigned. `D:/Gamedev/CppLearnRendering/src/renderer/renderer_constants.cpp` scales only additive `fog_direct_light` RGB with `std::lerp(1.0f, warm_tint[channel], shaft_warmth_)` and intensity with shaft gain. Original fog bypasses both. Next proposed 8.7 point-light fog; S.3 review remains paused, not passed.
   - **S.5 evidence:** UTF-8 debug-directx build, renderer_core and window_resize passed. Both GPU smoke logs report runtime shader and debug-layer success. Full warmth at gain 2 scaled linear shaft RGB by (3.30, 1.56, 0.64) within half precision tolerance (84,765 lit pixels in scene 1, 81,067 in scene 2). Scene color, transmission and original fog matched exactly. No visual assessment. Logs: `D:/Gamedev/CppLearnRendering/out/s5-ebc618ebdee041ffa1f549fda5026e52/`.
-  - **Verification 0/1**, no answer yet. **Question 1/1:** "A wall looks warmer where a shaft crosses it. With warmth still at 1, you set Shaft gain to 0. What should happen to the wall’s displayed color and the I transmission preview, and why?"
+  - **Verification 1/1 passed after follow-up.** Learner traced zero shaft intensity and preserved surface lighting, then correctly explained that `I` stays unchanged because transmission is independent of shaft gain and directional illumination. Clarified one sun with separate surface and fog constants. No active S.5 question or assignment.
 
 - **Completed S.6 — Filter shaft sunlight (2026-12-21).** Assistant implemented shader, control and tests. No learner coding assigned. `D:/Gamedev/CppLearnRendering/shaders/sceneOutputPS.hlsl::shaft_sun_visibility` uses one comparison lookup at zero, otherwise averages 16 disk comparisons at the same biased depth (c19.z radius). Only then can zero skip the eight blocker taps. `return gap_weight * sun_visibility;` leaves original fog and surface shading untouched.
   - **S.6 evidence:** UTF-8 debug-directx build passed. Full CTest timed out in shell; separate scene 1 and 2 smoke logs report runtime shader and debug-layer success. Matched 0→7 changed volumetric red at 85,436 and 94,170 pixels respectively, with identical scene color and transmission; returning to 0 restored the volume. No visual or timing assessment. Logs: `D:/Gamedev/CppLearnRendering/out/s6-check-8155aae4c7cb4ea68ed38ded4e32c455/`.
