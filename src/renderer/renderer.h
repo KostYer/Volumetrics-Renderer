@@ -19,6 +19,7 @@ struct PanelValues
     bool shadow, depth, hdr, rays, transmission, slices;
     bool additive_shafts;
     bool adaptive_shafts;
+    float shaft_softness;
     bool operator==(const PanelValues&) const = default;
 };
 
@@ -73,6 +74,7 @@ private:
     float fog_light_multiplier_ = default_fog_light_multiplier;
     bool additive_shafts_ = false;
     bool adaptive_shafts_ = false;
+    float shaft_softness_ = 0.0f;
     bool density_slice_preview_enabled_ = false;
     bool was_density_slice_key_down_ = false;
     bool was_density_slice_previous_down_ = false;

@@ -37,6 +37,28 @@ int main()
         if (!(renderer.panel_values() == expected_shafts) ||
             renderer.diagnostic_frame_constants().additive_shafts_enabled != 1u)
             throw std::runtime_error("Additive shafts mode did not persist independently.");
+        const auto baseline = renderer.read_volumetrics();
+        const auto surfaces = renderer.read_scene_color();
+        vr::InputState soften;
+        soften.edits.shaft_softness = 7.0f;
+        renderer.render(soften);
+        const auto filtered = renderer.read_volumetrics();
+        if (initial.shaft_softness != 0 || renderer.panel_values().shaft_softness != 7 ||
+            renderer.diagnostic_frame_constants().shaft_softness != 7 ||
+            filtered.size() != baseline.size() || renderer.read_scene_color() != surfaces)
+            throw std::runtime_error("Shaft softness binding or scene isolation failed.");
+        std::size_t changed_pixels = 0;
+        for (std::size_t i = 0; i < filtered.size(); i += 4)
+        {
+            if (filtered[i + 3] != baseline[i + 3])
+                throw std::runtime_error("Shaft softness affected transmission.");
+            changed_pixels += filtered[i] != baseline[i];
+        }
+        std::cout << "Shaft red channel changed at " << changed_pixels << " pixels.\n";
+        soften.edits.shaft_softness = 0.0f;
+        renderer.render(soften);
+        if (renderer.read_volumetrics() != baseline)
+            throw std::runtime_error("Zero softness did not restore shaft lighting.");
         vr::InputState adaptive;
         adaptive.toggle_adaptive_shafts = true;
         adaptive.edits.gain = 0.0f;

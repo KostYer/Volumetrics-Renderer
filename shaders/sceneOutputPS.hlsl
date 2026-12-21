@@ -26,7 +26,30 @@ cbuffer FogSceneLight : register(b1)
     float4 fog_directional_light : packoffset(c18); // A = intensity * fog multiplier (F8/F9).
     uint additive_shafts_enabled : packoffset(c19.x); // Fog panel: 0 original, 1 additive.
     uint adaptive_shafts_enabled : packoffset(c19.y);
+    float shaft_softness : packoffset(c19.z); // Radius in shadow texels.
 };
+
+float shaft_sun_visibility(float2 uv, float2 texel_size, float biased_depth)
+{
+    [branch]
+    if (shaft_softness <= 0.0)
+        return directional_shadow_map.SampleCmpLevelZero(shadow_point_sampler, uv, biased_depth);
+
+    // Evenly spaced disk areas, rotating each tap by the golden angle.
+    static const int tap_count = 16;
+    float visibility_sum = 0.0;
+    [unroll]
+    for (int i = 0; i < tap_count; ++i)
+    {
+        const float angle = i * 2.39996323;
+        const float radius = sqrt((i + 0.5) / tap_count);
+        const float2 disk_offset = radius * float2(cos(angle), sin(angle));
+        const float2 sample_uv = uv + disk_offset * shaft_softness * texel_size;
+        visibility_sum += directional_shadow_map.SampleCmpLevelZero(
+            shadow_point_sampler, sample_uv, biased_depth);
+    }
+    return visibility_sum / tap_count;
+}
 
 // Adapted from scene.hlsl: the same geometric visibility query at a fog position.
 float directional_shadow_visibility(float3 world_position)
@@ -78,12 +101,11 @@ float directional_shadow_visibility(float3 world_position)
             float2(10, -15)
         };
         
-        const float center_visibility = directional_shadow_map.SampleCmpLevelZero(
-            shadow_point_sampler, shadow_uv, receiver_depth - shadow_bias);
+        const float sun_visibility = shaft_sun_visibility(shadow_uv, texel_size, receiver_depth - shadow_bias);
 
-        // A fully shadowed center contributes zero regardless of the gap weight.
+        // A dark center alone cannot rule out sunlight elsewhere in the disk.
         [branch]
-        if (center_visibility == 0.0) return 0.0;
+        if (sun_visibility == 0.0) return 0.0;
 
         float accumulated_occlusion = 0.0;
         for (int i = 0; i < OFFSET_COUNT; ++i)
@@ -99,8 +121,7 @@ float directional_shadow_visibility(float3 world_position)
         const float average_occlusion = accumulated_occlusion / OFFSET_COUNT;
         const float gap_weight = smoothstep(0.12, 0.65, average_occlusion);
         
-        const float result = gap_weight * center_visibility;
-        return result; 
+        return gap_weight * sun_visibility;
     }
     
     

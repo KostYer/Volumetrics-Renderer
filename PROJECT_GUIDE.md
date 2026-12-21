@@ -162,19 +162,17 @@ Reference only: local `shaft_fixes` commit `3a3db5c` on base `2b45d9e`; external
 
 Keep IDs stable. No standalone S.2 (broad haze), S.4, S.7, S.8 or S.9. Width, height and local boost remain deferred pending matched evidence. No halo, sun disk, bloom or spotlight port.
 
-### What I would prioritize in our renderer
+### Milestone 10 — Optimization priorities at the end of the roadmap
 
-Performance priorities, not new lesson gates. Compare matched views, settings and resolutions on both scenes. Use GPU timings for pass costs; F10 includes presentation and VSync.
+Defer the remaining optimization work until after milestone 9 (volume editing). Keep the implemented shadow early return and dedicated full-resolution pass as the baseline. Compare matched views, settings and resolutions on both scenes. Use GPU timings for pass costs; F10 includes presentation and VSync.
 
 | Priority | Improvement | Reason / decision criterion |
 | --- | --- | --- |
-| 1 | Keep the fully shadowed center early return | Skips eight unneeded comparisons. Reported adaptive frame time fell from 136 to 30 ms in the tested view. |
-| 2 | Dedicated full-resolution volumetric pass | Isolate integration from display processing and establish a quality reference. Extra texture traffic may cost time. |
-| 3 | Half-resolution integration with depth-aware upsampling | March a quarter as many rays; check wall bands, thin foliage and light leaks before adopting. |
-| 4 | Per-pass GPU timestamps | Measure integration, reconstruction and composite separately, starting before judging the resolution experiment. |
-| 5 | Profile sampling and shader variants | Optimize measured hotspots rather than counting branches. |
-| 6 | Temporal accumulation | Try fewer samples only if motion, disocclusion and animated density remain stable. |
-| 7 | Conditional epipolar sampling experiment | If ray count still dominates, test sparse rays along projected light lines with extra samples at depth breaks. Keep only if selection + marching + reconstruction beat the best simpler path at matched quality, including moving foliage silhouettes and off-screen light views. |
+| 1 | Half-resolution integration with depth-aware upsampling | March a quarter as many rays; check wall bands, thin foliage and light leaks before adopting. |
+| 2 | Per-pass GPU timestamps | Measure integration, reconstruction and composite separately, starting before judging the resolution experiment. |
+| 3 | Profile sampling and shader variants | Optimize measured hotspots rather than counting branches. |
+| 4 | Temporal accumulation | Try fewer samples only if motion, disocclusion and animated density remain stable. |
+| 5 | Conditional epipolar sampling experiment | If ray count still dominates, test sparse rays along projected light lines with extra samples at depth breaks. Keep only if selection + marching + reconstruction beat the best simpler path at matched quality, including moving foliage silhouettes and off-screen light views. |
 
 ## Rendering pipeline
 
@@ -254,6 +252,7 @@ The earlier `debug-asan` build could not link because this MSVC installation lac
 
 | Control | Current behavior |
 | --- | --- |
+| Fog → Shaft softness | Additive shafts only. Shadow-map radius 0–16 texels; 0 (default) keeps the original lookup. Try 7 for softer streaks. |
 | W/S | Fly forward/back along the viewing direction, including pitch |
 | A/D | Strafe left/right |
 | Mouse wheel up/down | Move forward/back along the viewing direction (1.5 units per notch; Shift triples it) |
@@ -330,7 +329,11 @@ Generated normal-map tangent meshes are cached in `.renderer-cache/tangents/` be
 <details>
 <summary>Active block, exact learner progress, and verification evidence</summary>
 
-- **Active S.3 — Separate beams through sunlit gaps (2026-12-18).** S.2 standalone practical and planned question withdrawn by request, unverified, not passed. Experimental tree captures 3/4 show broad haze even with fade; 7 darkens silhouettes; 9 shows warm beams but combines several changes. Gap selection alone is a hypothesis to test, not a verified result.
+- **Completed S.6 — Filter shaft sunlight (2026-12-21).** Assistant implemented shader, control and tests. No learner coding assigned. `D:/Gamedev/CppLearnRendering/shaders/sceneOutputPS.hlsl::shaft_sun_visibility` uses one comparison lookup at zero, otherwise averages 16 disk comparisons at the same biased depth (c19.z radius). Only then can zero skip the eight blocker taps. `return gap_weight * sun_visibility;` leaves original fog and surface shading untouched. Next proposed S.5, not started.
+  - **S.6 evidence:** UTF-8 debug-directx build passed. Full CTest timed out in shell; separate scene 1 and 2 smoke logs report runtime shader and debug-layer success. Matched 0→7 changed volumetric red at 85,436 and 94,170 pixels respectively, with identical scene color and transmission; returning to 0 restored the volume. No visual or timing assessment. Logs: `D:/Gamedev/CppLearnRendering/out/s6-check-8155aae4c7cb4ea68ed38ded4e32c455/`.
+  - **Verification 1/1 passed.** Learner calculated 0.375 × 0.8 = 0.3 and explained why the disk average, not a single dark center, determines softened visibility. No active S.6 question or assignment.
+
+- **S.3 paused under review — Separate beams through sunlit gaps (2026-12-18).** Resume at softness 0; outstanding review and quiz not skipped or passed. S.2 standalone practical and planned question withdrawn by request, unverified, not passed. Experimental tree captures 3/4 show broad haze even with fade; 7 darkens silhouettes; 9 shows warm beams but combines several changes. Gap selection alone is a hypothesis to test, not a verified result.
   - **Dedicated pass utility (2026-12-20):** Assistant split full-resolution integration from output on `feature/dedicated-volumetric-pass`. UTF-8 debug-directx build and GPU smoke on scenes 1 and 2 passed, including runtime shader compilation, zero-gain additive composition, transmission readback and resize. The tree HDR test initially saw 22 vs 23 after a light ramp with matching settings and scene color; cause not established. K alone passed byte-for-byte; the ramp now checks exact settings and scene color and allows one display level vs both captured output and CPU reference. No matched visual comparison or speedup claim; 30 ms predates this change. S.3 practical and quiz unchanged.
   - **S.3 diagnostic (2026-12-18):** Learner reports adaptive marching fixed the wall bands. Retain Fog → Adaptive shaft steps (off by default, c19.y). Assistant implemented `shaft_step_count(world_direction * ray_length)` in `D:/Gamedev/CppLearnRendering/shaders/sceneOutputPS.hlsl::integrate_fog` for additive shafts only; original fog and I stay at 64. Orthographic projection of the clipped displacement omits translation; midpoint weights use `ray_length / steps`. No mask/filter changes or independent visual confirmation.
   - **Utility and cost:** Uniform startup; GPU checks adapted to select Noise 4 after checking Uniform. Learner reports 23 ms fixed vs 136 ms adaptive (~5.9x whole-frame time, including VSync, not isolated GPU timing). Added Debug → Frame timing (F10) button sharing the shortcut handler. No assistant build/smoke during review; button not runtime verified. Practical review still active below; no new assignment or quiz.
