@@ -39,6 +39,39 @@ int main()
             throw std::runtime_error("Additive shafts mode did not persist independently.");
         const auto baseline = renderer.read_volumetrics();
         const auto surfaces = renderer.read_scene_color();
+        vr::InputState style;
+        style.edits.shaft_warmth = 1.0f;
+        style.edits.shaft_gain = 2.0f;
+        renderer.render(style);
+        const auto warm = renderer.read_volumetrics();
+        if (initial.shaft_warmth != 0 || initial.shaft_gain != 1 || warm.size() != baseline.size() ||
+            renderer.read_scene_color() != surfaces || renderer.panel_values().shaft_gain != 2 ||
+            renderer.panel_values().shaft_warmth != 1)
+            throw std::runtime_error("Shaft style affected surfaces or panel state.");
+        constexpr float scale[] = {3.30f, 1.56f, 0.64f};
+        std::size_t lit_pixels = 0;
+        for (std::size_t i = 0; i < baseline.size(); i += 4)
+        {
+            if (warm[i + 3] != baseline[i + 3])
+                throw std::runtime_error("Shaft style affected transmission.");
+            lit_pixels += baseline[i] > 0.001f;
+            for (std::size_t c = 0; c < 3; ++c)
+            {
+                const float expected = baseline[i + c] * scale[c];
+                // Both readbacks are rounded to half precision.
+                if (!(std::abs(warm[i + c] - expected) <= 0.002f * expected + 0.0000003f))
+                    throw std::runtime_error("Incorrect shaft tint or gain.");
+            }
+        }
+        std::cout << "Shaft style: " << lit_pixels << " lit pixels checked.\n";
+        renderer.render(toggle_shafts);
+        const auto original_fog = renderer.read_volumetrics();
+        style.edits.shaft_warmth = 0.0f;
+        style.edits.shaft_gain = 1.0f;
+        renderer.render(style);
+        if (renderer.read_volumetrics() != original_fog)
+            throw std::runtime_error("Shaft style leaked into original fog.");
+        renderer.render(toggle_shafts);
         vr::InputState soften;
         soften.edits.shaft_softness = 7.0f;
         renderer.render(soften);

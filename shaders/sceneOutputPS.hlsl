@@ -15,7 +15,7 @@ SamplerState fog_density_sampler : register(s5); // Linear, clamp, mip0 only.
 SamplerState fog_animation_sampler : register(s6); // Linear, wrap, mip0 only.
 
 // Frame buffer: direction row4, light projection rows14-17, fog illumination row18.
-// Same directional color/intensity as surfaces, with an explicit fog light multiplier.
+// Fog copy of the sun includes fog gain and, in additive mode, shaft tint and gain.
 cbuffer FogSceneLight : register(b1)
 {
     float4 fog_direction_to_light : packoffset(c4); // World-space, toward the source.
@@ -23,7 +23,7 @@ cbuffer FogSceneLight : register(b1)
     float4 light_view_projection_row1 : packoffset(c15);
     float4 light_view_projection_row2 : packoffset(c16);
     float4 light_view_projection_row3 : packoffset(c17);
-    float4 fog_directional_light : packoffset(c18); // A = intensity * fog multiplier (F8/F9).
+    float4 fog_directional_light : packoffset(c18); // RGB = color, A = scaled intensity.
     uint additive_shafts_enabled : packoffset(c19.x); // Fog panel: 0 original, 1 additive.
     uint adaptive_shafts_enabled : packoffset(c19.y);
     float shaft_softness : packoffset(c19.z); // Radius in shadow texels.

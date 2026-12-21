@@ -60,6 +60,16 @@ FrameShaderConstants Renderer::make_frame_shader_constants(const CameraFrame& fr
     constants.direct_light[3] = light.intensity;
     std::memcpy(constants.fog_direct_light, light.color, sizeof(light.color));
     constants.fog_direct_light[3] = light.intensity * fog_light_multiplier_;
+    if (additive_shafts_)
+    {
+        constexpr float warm_tint[] = {1.65f, 0.78f, 0.32f};
+        for (int channel = 0; channel < 3; ++channel)
+        {
+            const float tint = std::lerp(1.0f, warm_tint[channel], shaft_warmth_);
+            constants.fog_direct_light[channel] *= tint;
+        }
+        constants.fog_direct_light[3] *= shaft_gain_;
+    }
     constants.additive_shafts_enabled = additive_shafts_ ? 1u : 0u;
     constants.adaptive_shafts_enabled = adaptive_shafts_ ? 1u : 0u;
     constants.shaft_softness = shaft_softness_;

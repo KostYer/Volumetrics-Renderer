@@ -253,6 +253,7 @@ The earlier `debug-asan` build could not link because this MSVC installation lac
 | Control | Current behavior |
 | --- | --- |
 | Fog → Shaft softness | Additive shafts only. Shadow-map radius 0–16 texels; 0 (default) keeps the original lookup. Try 7 for softer streaks. |
+| Fog → Shaft warmth / Shaft gain | Additive only. Warmth 0–1 blends neutral multipliers toward warm RGB (1.65, 0.78, 0.32). Gain 0–8 multiplies the existing Light gain. Neutral: warmth 0, gain 1. Both persist across mode switches. |
 | W/S | Fly forward/back along the viewing direction, including pitch |
 | A/D | Strafe left/right |
 | Mouse wheel up/down | Move forward/back along the viewing direction (1.5 units per notch; Shift triples it) |
@@ -329,7 +330,11 @@ Generated normal-map tangent meshes are cached in `.renderer-cache/tangents/` be
 <details>
 <summary>Active block, exact learner progress, and verification evidence</summary>
 
-- **Completed S.6 — Filter shaft sunlight (2026-12-21).** Assistant implemented shader, control and tests. No learner coding assigned. `D:/Gamedev/CppLearnRendering/shaders/sceneOutputPS.hlsl::shaft_sun_visibility` uses one comparison lookup at zero, otherwise averages 16 disk comparisons at the same biased depth (c19.z radius). Only then can zero skip the eight blocker taps. `return gap_weight * sun_visibility;` leaves original fog and surface shading untouched. Next proposed S.5, not started.
+- **Active S.5 — Warm shaft tint and gain (2026-12-21).** Assistant implemented controls, frame constants and tests; no learner coding assigned. `D:/Gamedev/CppLearnRendering/src/renderer/renderer_constants.cpp` scales only additive `fog_direct_light` RGB with `std::lerp(1.0f, warm_tint[channel], shaft_warmth_)` and intensity with shaft gain. Existing `integrate_fog` uses RGB × intensity before marching. Compare neutral 0/1 with full warmth and gain 2; zero shaft gain removes added light without dimming surfaces. Original fog bypasses both. Next proposed 8.7 point-light fog; S.3 review remains paused, not passed.
+  - **S.5 evidence:** UTF-8 debug-directx build, renderer_core and window_resize passed. Both GPU smoke logs report runtime shader and debug-layer success. Full warmth at gain 2 scaled linear shaft RGB by (3.30, 1.56, 0.64) within half precision tolerance (84,765 lit pixels in scene 1, 81,067 in scene 2). Scene color, transmission and original fog matched exactly. No visual assessment. Logs: `D:/Gamedev/CppLearnRendering/out/s5-ebc618ebdee041ffa1f549fda5026e52/`.
+  - **Verification 0/1**, no answer yet. **Question 1/1:** "A wall looks warmer where a shaft crosses it. With warmth still at 1, you set Shaft gain to 0. What should happen to the wall’s displayed color and the I transmission preview, and why?"
+
+- **Completed S.6 — Filter shaft sunlight (2026-12-21).** Assistant implemented shader, control and tests. No learner coding assigned. `D:/Gamedev/CppLearnRendering/shaders/sceneOutputPS.hlsl::shaft_sun_visibility` uses one comparison lookup at zero, otherwise averages 16 disk comparisons at the same biased depth (c19.z radius). Only then can zero skip the eight blocker taps. `return gap_weight * sun_visibility;` leaves original fog and surface shading untouched.
   - **S.6 evidence:** UTF-8 debug-directx build passed. Full CTest timed out in shell; separate scene 1 and 2 smoke logs report runtime shader and debug-layer success. Matched 0→7 changed volumetric red at 85,436 and 94,170 pixels respectively, with identical scene color and transmission; returning to 0 restored the volume. No visual or timing assessment. Logs: `D:/Gamedev/CppLearnRendering/out/s6-check-8155aae4c7cb4ea68ed38ded4e32c455/`.
   - **Verification 1/1 passed.** Learner calculated 0.375 × 0.8 = 0.3 and explained why the disk average, not a single dark center, determines softened visibility. No active S.6 question or assignment.
 

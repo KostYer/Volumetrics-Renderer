@@ -20,6 +20,7 @@ struct PanelValues
     bool additive_shafts;
     bool adaptive_shafts;
     float shaft_softness;
+    float shaft_warmth, shaft_gain;
     bool operator==(const PanelValues&) const = default;
 };
 
@@ -75,6 +76,8 @@ private:
     bool additive_shafts_ = false;
     bool adaptive_shafts_ = false;
     float shaft_softness_ = 0.0f;
+    float shaft_warmth_ = 0.0f;
+    float shaft_gain_ = 1.0f;
     bool density_slice_preview_enabled_ = false;
     bool was_density_slice_key_down_ = false;
     bool was_density_slice_previous_down_ = false;
