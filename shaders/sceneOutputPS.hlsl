@@ -19,6 +19,8 @@ SamplerState fog_animation_sampler : register(s6); // Linear, wrap, mip0 only.
 cbuffer FogSceneLight : register(b1)
 {
     float4 fog_direction_to_light : packoffset(c4); // World-space, toward the source.
+    float4 point_position_world : packoffset(c8);
+    float4 point_light : packoffset(c9); // Same RGB and enabled intensity as surfaces.
     float4 light_view_projection_row0 : packoffset(c14);
     float4 light_view_projection_row1 : packoffset(c15);
     float4 light_view_projection_row2 : packoffset(c16);
@@ -340,11 +342,9 @@ FogIntegration empty_fog()
     return result;
 }
 
-float phase_function(float3 world_direction)
+float phase_function(float3 world_direction, float3 direction_to_light)
 {
-    // 8.4 learner-owned: add the scattering cosine input and HG weighting using fog_phase_g.
-    
-    float3 incoming_direction = -normalize(fog_direction_to_light.xyz);
+    float3 incoming_direction = -direction_to_light;
     float3 outgoing_direction = -world_direction;
 
     float cos_theta = clamp(dot(incoming_direction, outgoing_direction), -1.0f, 1.0f);
@@ -355,6 +355,18 @@ float phase_function(float3 world_direction)
     float p = (1 - g * g)/(4 * pi * pow(d, 1.5f)); // from phase function formula
         
     return p;
+}
+
+float3 point_fog_source(float3 world_pos, float3 world_direction)
+{
+    const float3 to_light = point_position_world.xyz - world_pos;
+    const float distance_squared = dot(to_light, to_light);
+    const float attenuation = 1.0 / max(distance_squared, 0.25);
+    // Keep the direction normalized inside the brightness cap; avoid normalizing zero.
+    const float3 direction_to_light = to_light * rsqrt(max(distance_squared, 1e-12));
+    const float phase = phase_function(world_direction, direction_to_light);
+    const float3 incident = point_light.rgb * point_light.a * attenuation;
+    return incident * phase * fog_scattering_albedo;
 }
 
 int shaft_step_count(float3 world_span)
@@ -376,8 +388,8 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
     if (exit_distance <= enter_distance) return result;
   
     float3 incident_light = fog_directional_light.rgb * fog_directional_light.a;
-    // 8.4 learner-owned: obtain the scattering cosine from light/camera travel directions.
-    const float3 source_color = incident_light * phase_function(world_direction) * fog_scattering_albedo;
+    const float sun_phase = phase_function(world_direction, normalize(fog_direction_to_light.xyz));
+    const float3 source_color = incident_light * sun_phase * fog_scattering_albedo;
     
     const float ray_length = exit_distance - enter_distance;
     int steps = 64;
@@ -418,6 +430,14 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
             result.added_light += contribution_at_camera;
         }
         
+        // Local scattering uses the same camera path in both directional modes.
+        [branch]
+        if (point_light.a > 0.0 && fog_interval_preview_enabled < 0.5)
+        {
+            const float3 point_source = point_fog_source(world_pos, world_direction);
+            result.added_light += point_source * (1.0 - t) * result.transmittance;
+        }
+
         result.transmittance *= t;
     }
    

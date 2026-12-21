@@ -10,6 +10,51 @@
 #include <fstream>
 #include <string>
 
+static void check_point_fog(vr::Renderer& renderer)
+{
+    vr::InputState isolate;
+    isolate.edits.intensity = 0.0f;
+    renderer.render(isolate);
+    const auto dark = renderer.read_volumetrics();
+    vr::InputState point;
+    point.point_light_key = true;
+    renderer.render(point);
+    const auto glow = renderer.read_volumetrics();
+    if (glow.empty() || glow.size() != dark.size())
+        throw std::runtime_error("Missing point fog target.");
+    std::size_t lit = 0;
+    bool has_fog = false;
+    for (std::size_t i = 0; i < glow.size(); i += 4)
+    {
+        has_fog |= dark[i + 3] < 0.99f;
+        if (glow[i + 3] != dark[i + 3] || !std::isfinite(glow[i]) || glow[i] < 0)
+            throw std::runtime_error("Invalid point scattering or transmission.");
+        if (glow[i] > 0.00001f)
+        {
+            if (!(glow[i] > glow[i + 1] && glow[i + 1] > glow[i + 2]))
+                throw std::runtime_error("Expected warm point scattering.");
+            ++lit;
+        }
+    }
+    if (has_fog && !lit) throw std::runtime_error("Point light did not illuminate fog.");
+    std::cout << "Point fog: " << lit << " lit pixels.\n";
+    vr::InputState shafts;
+    shafts.toggle_additive_shafts = true;
+    shafts.edits.shaft_gain = 0.0f;
+    renderer.render(shafts);
+    if (renderer.read_volumetrics() != glow)
+        throw std::runtime_error("Shaft mode or gain affected isolated point fog.");
+    renderer.render({});
+    point.toggle_additive_shafts = true;
+    point.edits.shaft_gain = 1.0f;
+    renderer.render(point);
+    if (renderer.read_volumetrics() != dark)
+        throw std::runtime_error("Disabling point light did not restore fog.");
+    vr::InputState reset;
+    reset.reset_light = true;
+    renderer.render(reset);
+}
+
 int main()
 {
     const HINSTANCE instance = GetModuleHandle(nullptr);
@@ -28,6 +73,7 @@ int main()
         renderer.initialize(window);
         const auto initial = renderer.panel_values();
         if (initial.additive_shafts) throw std::runtime_error("Expected original fog at startup.");
+        check_point_fog(renderer);
         vr::InputState toggle_shafts;
         toggle_shafts.toggle_additive_shafts = true;
         renderer.render(toggle_shafts);
