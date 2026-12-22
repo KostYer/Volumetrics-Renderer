@@ -45,6 +45,7 @@ struct InputState
     bool reset_fog_optics = false;
     bool toggle_additive_shafts = false; // One-shot panel action.
     bool toggle_adaptive_shafts = false;
+    bool toggle_sun_intervals = false;
     bool density_slice_previous = false, density_slice_next = false;
     bool exposure_down = false, exposure_up = false, reset_exposure = false;
     bool tone_mapping_key = false;

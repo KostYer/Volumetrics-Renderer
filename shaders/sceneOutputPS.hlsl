@@ -33,6 +33,7 @@ cbuffer FogSceneLight : register(b1)
     uint additive_shafts_enabled : packoffset(c19.x); // Fog panel: 0 original, 1 additive.
     uint adaptive_shafts_enabled : packoffset(c19.y);
     float shaft_softness : packoffset(c19.z); // Radius in shadow texels.
+    uint sun_intervals_enabled : packoffset(c19.w);
 };
 
 float shaft_sun_visibility(float2 uv, float2 texel_size, float biased_depth)
@@ -392,6 +393,72 @@ int shaft_step_count(float3 world_span)
     return (int)clamp(ceil(2.0 * longest_axis), 64.0, 512.0);
 }
 
+// Uniform fog: along a camera ray, the distance to each sun-facing box plane
+// is affine. The closest plane gives the actual light path. Clip each plane's
+// interval against the other two, breaking exact ties by axis index.
+float sun_interval_weight(float begin, float end, float3 intercept, float3 slope)
+{
+    float weight = 0.0;
+    const float extinction = fog_extinction_per_world_unit;
+    [unroll]
+    for (int face = 0; face < 3; ++face)
+    {
+        float a = begin, b = end;
+        [unroll]
+        for (int other = 0; other < 3; ++other)
+        {
+            float delta = slope[face] - slope[other];
+            float gap = intercept[other] - intercept[face];
+            if (delta > 0) b = min(b, gap / delta);
+            else if (delta < 0) a = max(a, gap / delta);
+            else if (gap < 0 || (gap == 0 && other < face)) b = begin;
+        }
+        if (b > a)
+        {
+            // Integrate extinction * exp(-extinction * (camera + sun distance)).
+            float path_a = a + max(0.0, intercept[face] + slope[face] * a);
+            float path_b = b + max(0.0, intercept[face] + slope[face] * b);
+            float change = extinction * abs(path_b - path_a);
+            float mean = change < 0.001 ? 1.0 - 0.5 * change : (1.0 - exp(-change)) / change;
+            weight += extinction * (b - a) * exp(-extinction * min(path_a, path_b)) * mean;
+        }
+    }
+    return weight;
+}
+
+float integrate_sun_intervals(float3 direction, float entry, float length_inside)
+{
+    float3 start = camera_world_position + direction * entry;
+    float3 origin = mul(fog_world_to_local, float4(start, 1));
+    float3 view = mul(fog_world_to_local, float4(direction, 0));
+    float3 sun = mul(fog_world_to_local, float4(normalize(fog_direction_to_light.xyz), 0));
+    float3 plane = sun > 0 ? fog_bounds_max : fog_bounds_min;
+    float3 inverse_sun = sun == 0 ? 0 : 1.0 / sun;
+    float3 intercept = sun == 0 ? 1e30 : (plane - origin) * inverse_sun;
+    float3 slope = -view * inverse_sun;
+
+    // Estimate boundaries from filtered shadow visibility, not polygon faces.
+    // Keep fractional PCF values. Each run ends halfway between unlike probes.
+    int count = shaft_step_count(direction * length_inside);
+    float spacing = length_inside / count;
+    float begin = 0, visibility = 0, sum = 0;
+    [loop]
+    for (int i = 0; i <= count; ++i)
+    {
+        float next_visibility = 0;
+        if (i < count)
+            next_visibility = directional_shadow_visibility(start + direction * ((i + 0.5) * spacing));
+        if (next_visibility != visibility)
+        {
+            float end = i == count ? length_inside : i * spacing;
+            if (visibility > 0) sum += visibility * sun_interval_weight(begin, end, intercept, slope);
+            begin = end;
+            visibility = next_visibility;
+        }
+    }
+    return sum;
+}
+
 FogIntegration integrate_fog(float3 world_direction, float enter_distance, float exit_distance)
 {
     FogIntegration result = empty_fog();
@@ -402,6 +469,10 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
     const float3 source_color = incident_light * sun_phase * fog_scattering_albedo;
     
     const float ray_length = exit_distance - enter_distance;
+    const bool intervals = sun_intervals_enabled != 0 && fog_interval_preview_enabled < 0.5;
+    [branch]
+    if (intervals && fog_directional_light.a > 0)
+        result.added_light = source_color * integrate_sun_intervals(world_direction, enter_distance, ray_length);
     int steps = 64;
     if (additive_shafts_enabled != 0 && adaptive_shafts_enabled != 0 && fog_interval_preview_enabled < 0.5)
         steps = shaft_step_count(world_direction * ray_length);
@@ -417,17 +488,18 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
         
         float t = fog_transmittance(density * step_length);
         
-        float shaft_visibility = directional_shadow_visibility(world_pos);
-        
+        // Keep the original transmission and local-light march for matched A/B.
         if (additive_shafts_enabled != 0)
         {
+            float shaft_visibility = directional_shadow_visibility(world_pos);
             const float segment_optical_depth = fog_extinction_per_world_unit * density * step_length;
             const float3 shaft_contribution = source_color * 6.2831853 * segment_optical_depth * shaft_visibility;
             
             result.added_light += shaft_contribution;
         }
-        else
+        else if (!intervals)
         {
+            float shaft_visibility = directional_shadow_visibility(world_pos);
             float dir_light_transmittance = fog_light_transmittance(world_pos); // we dim the dir light that existed before the sample;
             float3 local_added = source_color * (1 - t); //added fron this segment only
             local_added *= shaft_visibility * dir_light_transmittance;

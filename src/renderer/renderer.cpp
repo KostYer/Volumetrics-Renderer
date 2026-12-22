@@ -195,7 +195,7 @@ PanelValues Renderer::panel_values() const
         scene_.back_face_culling_enabled(), scene_.desaturation_enabled(), scene_.tone_mapping_enabled(),
         scene_.display_encoding_enabled(), shadow_preview_enabled_, camera_depth_preview_enabled_,
         hdr_debug_enabled_, ray_preview_enabled_, fog_interval_preview_enabled_, density_slice_preview_enabled_,
-        additive_shafts_, adaptive_shafts_, shaft_softness_, shaft_warmth_, shaft_gain_};
+        additive_shafts_, adaptive_shafts_, shaft_softness_, shaft_warmth_, shaft_gain_, sun_intervals_};
 }
 
 void Renderer::render(const InputState& input)
@@ -210,6 +210,7 @@ void Renderer::render(const InputState& input)
     scene_.update(input);
     if (input.toggle_additive_shafts) additive_shafts_ = !additive_shafts_;
     if (input.toggle_adaptive_shafts) adaptive_shafts_ = !adaptive_shafts_;
+    if (input.toggle_sun_intervals) sun_intervals_ = !sun_intervals_;
     const auto& edit = input.edits;
     if (edit.shaft_softness) shaft_softness_ = std::clamp(*edit.shaft_softness, 0.0f, 16.0f);
     if (edit.shaft_warmth) shaft_warmth_ = std::clamp(*edit.shaft_warmth, 0.0f, 1.0f);

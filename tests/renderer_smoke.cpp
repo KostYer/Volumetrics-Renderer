@@ -10,6 +10,40 @@
 #include <fstream>
 #include <string>
 
+static void check_sun_intervals(vr::Renderer& renderer)
+{
+    renderer.render({});
+    const auto original = renderer.read_volumetrics();
+    const auto surfaces = renderer.read_scene_color();
+    vr::InputState toggle;
+    toggle.toggle_sun_intervals = true;
+    renderer.render(toggle);
+    const auto intervals = renderer.read_volumetrics();
+    if (original.empty() || intervals.size() != original.size() ||
+        !renderer.diagnostic_frame_constants().sun_intervals_enabled ||
+        renderer.read_scene_color() != surfaces)
+        throw std::runtime_error("Sun interval binding or scene isolation failed.");
+    std::size_t changed = 0;
+    double before = 0, after = 0;
+    for (std::size_t i = 0; i < original.size(); i += 4)
+    {
+        if (original[i + 3] != intervals[i + 3])
+            throw std::runtime_error("Sun integration changed transmission.");
+        for (int c = 0; c < 3; ++c)
+            if (!std::isfinite(intervals[i+c]) || intervals[i+c] < 0)
+                throw std::runtime_error("Invalid integrated sunlight.");
+        changed += original[i] != intervals[i];
+        before += original[i];
+        after += intervals[i];
+    }
+    if (before > 0 && (after < before * 0.9 || after > before * 1.1))
+        throw std::runtime_error("Unexpected change in total scattered sunlight.");
+    std::cout << "Sun intervals: " << changed << " changed red pixels, totals " << before << " -> " << after << '\n';
+    renderer.render(toggle);
+    if (renderer.read_volumetrics() != original || renderer.panel_values().sun_intervals)
+        throw std::runtime_error("Sun intervals did not restore baseline.");
+}
+
 static void check_local_fog(vr::Renderer& renderer)
 {
     vr::InputState isolate;
@@ -99,6 +133,7 @@ int main()
         renderer.initialize(window);
         const auto initial = renderer.panel_values();
         if (initial.additive_shafts) throw std::runtime_error("Expected original fog at startup.");
+        check_sun_intervals(renderer);
         check_local_fog(renderer);
         vr::InputState toggle_shafts;
         toggle_shafts.toggle_additive_shafts = true;
