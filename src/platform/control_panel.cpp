@@ -29,7 +29,7 @@ struct Row
 
 constexpr Row fog[]{
     {"Additive shafts", &InputState::toggle_additive_shafts, &Values::additive_shafts},
-    {"Sun intervals", &InputState::toggle_sun_intervals, &Values::sun_intervals},
+    {"Constant sunlight", &InputState::toggle_constant_sunlight, &Values::constant_sunlight},
     {"Adaptive shaft steps", &InputState::toggle_adaptive_shafts, &Values::adaptive_shafts},
     {"Shaft softness", {}, {}, &Values::shaft_softness, &PanelEdits::shaft_softness, 0, 16, 160, "%.1f"},
     {"Shaft warmth", {}, {}, &Values::shaft_warmth, &PanelEdits::shaft_warmth, 0, 1, 100},

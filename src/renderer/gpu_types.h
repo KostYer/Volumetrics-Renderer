@@ -115,7 +115,7 @@ struct FrameShaderConstants
     std::uint32_t additive_shafts_enabled;
     std::uint32_t adaptive_shafts_enabled;
     float shaft_softness;
-    std::uint32_t sun_intervals_enabled;
+    std::uint32_t constant_sunlight_enabled;
 };
 
 static_assert(std::is_standard_layout_v<FrameShaderConstants>);
@@ -131,7 +131,7 @@ static_assert(offsetof(FrameShaderConstants, fog_direct_light) == 288);
 static_assert(offsetof(FrameShaderConstants, additive_shafts_enabled) == 304);
 static_assert(offsetof(FrameShaderConstants, adaptive_shafts_enabled) == 308);
 static_assert(offsetof(FrameShaderConstants, shaft_softness) == 312);
-static_assert(offsetof(FrameShaderConstants, sun_intervals_enabled) == 316);
+static_assert(offsetof(FrameShaderConstants, constant_sunlight_enabled) == 316);
 static_assert(sizeof(FrameShaderConstants) == 320);
 
 struct MeshGeometry

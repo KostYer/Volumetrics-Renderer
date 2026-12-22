@@ -21,7 +21,7 @@ struct PanelValues
     bool adaptive_shafts;
     float shaft_softness;
     float shaft_warmth, shaft_gain;
-    bool sun_intervals;
+    bool constant_sunlight;
     bool operator==(const PanelValues&) const = default;
 };
 
@@ -76,7 +76,7 @@ private:
     float fog_light_multiplier_ = default_fog_light_multiplier;
     bool additive_shafts_ = false;
     bool adaptive_shafts_ = false;
-    bool sun_intervals_ = false;
+    bool constant_sunlight_ = false;
     float shaft_softness_ = 0.0f;
     float shaft_warmth_ = 0.0f;
     float shaft_gain_ = 1.0f;

@@ -72,7 +72,7 @@ FrameShaderConstants Renderer::make_frame_shader_constants(const CameraFrame& fr
     }
     constants.additive_shafts_enabled = additive_shafts_ ? 1u : 0u;
     constants.adaptive_shafts_enabled = adaptive_shafts_ ? 1u : 0u;
-    constants.sun_intervals_enabled = sun_intervals_ && density_uniform_ && !additive_shafts_ ? 1u : 0u;
+    constants.constant_sunlight_enabled = constant_sunlight_ && !additive_shafts_ ? 1u : 0u;
     constants.shaft_softness = shaft_softness_;
     std::memcpy(constants.camera_position_world, frame.camera.position, sizeof(frame.camera.position));
     constants.camera_position_world[3] = 1.0f;
