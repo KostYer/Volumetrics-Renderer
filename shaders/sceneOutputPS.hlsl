@@ -21,6 +21,10 @@ cbuffer FogSceneLight : register(b1)
     float4 fog_direction_to_light : packoffset(c4); // World-space, toward the source.
     float4 point_position_world : packoffset(c8);
     float4 point_light : packoffset(c9); // Same RGB and enabled intensity as surfaces.
+    float4 spot_position_world : packoffset(c10);
+    float4 spot_direction_world : packoffset(c11);
+    float4 spot_light : packoffset(c12);
+    float4 spot_cone : packoffset(c13); // Inner and outer half-angle cosines.
     float4 light_view_projection_row0 : packoffset(c14);
     float4 light_view_projection_row1 : packoffset(c15);
     float4 light_view_projection_row2 : packoffset(c16);
@@ -357,15 +361,21 @@ float phase_function(float3 world_direction, float3 direction_to_light)
     return p;
 }
 
-float3 point_fog_source(float3 world_pos, float3 world_direction)
+float3 local_fog_source(float3 to_light, float3 world_direction, float4 source, bool is_spot)
 {
-    const float3 to_light = point_position_world.xyz - world_pos;
     const float distance_squared = dot(to_light, to_light);
     const float attenuation = 1.0 / max(distance_squared, 0.25);
     // Keep the direction normalized inside the brightness cap; avoid normalizing zero.
     const float3 direction_to_light = to_light * rsqrt(max(distance_squared, 1e-12));
     const float phase = phase_function(world_direction, direction_to_light);
-    const float3 incident = point_light.rgb * point_light.a * attenuation;
+    float cone_weight = 1.0;
+    if (is_spot)
+    {
+        const float3 beam_direction = normalize(spot_direction_world.xyz);
+        const float cone_cos = dot(beam_direction, -direction_to_light);
+        cone_weight = smoothstep(spot_cone.y, spot_cone.x, cone_cos);
+    }
+    const float3 incident = source.rgb * source.a * attenuation * cone_weight;
     return incident * phase * fog_scattering_albedo;
 }
 
@@ -434,8 +444,16 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
         [branch]
         if (point_light.a > 0.0 && fog_interval_preview_enabled < 0.5)
         {
-            const float3 point_source = point_fog_source(world_pos, world_direction);
+            const float3 to_point = point_position_world.xyz - world_pos;
+            const float3 point_source = local_fog_source(to_point, world_direction, point_light, false);
             result.added_light += point_source * (1.0 - t) * result.transmittance;
+        }
+        [branch]
+        if (spot_light.a > 0.0 && fog_interval_preview_enabled < 0.5)
+        {
+            const float3 to_spot = spot_position_world.xyz - world_pos;
+            const float3 spot_source = local_fog_source(to_spot, world_direction, spot_light, true);
+            result.added_light += spot_source * (1.0 - t) * result.transmittance;
         }
 
         result.transmittance *= t;

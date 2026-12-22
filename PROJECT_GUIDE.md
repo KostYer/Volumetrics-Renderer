@@ -178,7 +178,7 @@ Defer the remaining optimization work until after milestone 9 (volume editing). 
 
 Blender scenes are exported as GLB files and loaded at startup. Directional shadow depth → opaque/cutout HDR scene color and camera depth → full-resolution volumetric integration → fullscreen composition and display processing. `volumetric_pixel` writes linear added light (RGB) and actual transmission (A) to RGBA16F. Output loads the matching texel before exposure: original fog uses `scene * A + RGB`, additive shafts use `scene + RGB`. Both preserve scene alpha. `I` reads transmission, while density slice, camera depth and ray-only views skip integration. The two lighting modes share one march, not two passes.
 
-Fog receives directional illumination with adjustable phase, scene-shadow visibility and light-path fog attenuation. In both modes the optional point light adds unshadowed scattering with distance falloff and camera-path transmission. Spot fog scattering is planned. Surface lighting remains non-PBR; the fog light multiplier tunes directional illumination only.
+Fog receives directional illumination with adjustable phase, scene-shadow visibility and light-path fog attenuation. In both modes the optional point and spot lights add unshadowed scattering with distance falloff and camera-path transmission. Spot fog uses the surface beam's soft cone. Surface lighting remains non-PBR; the fog light multiplier tunes directional illumination only.
 
 ## Project structure
 
@@ -269,7 +269,7 @@ The earlier `debug-asan` build could not link because this MSVC installation lac
 | 0 (also numpad 0) | Reset ambient fill to its original intensity (multiplier1), preserving its RGB tint |
 | Home | Reset directional light to the selected scene default |
 | P | Toggle point lighting on surfaces and in fog (starts disabled; independent of shaft gain and warmth) |
-| O | Toggle spotlight contribution (starts disabled) |
+| O | Toggle spotlight on surfaces and in fog (starts disabled; 20° inner and 35° outer half-angles) |
 | H | Toggle square grayscale directional-light depth preview (starts disabled); arrows rotate its view; overrides J/G while enabled |
 | J | Toggle raw camera-depth preview (starts disabled); overrides G, near0 is black and far/clear1 is white |
 | K | Toggle magenta HDR-range highlighting in copy output (starts disabled); marks pixels with any fog-composited linear RGB component above1, before exposure |
@@ -329,6 +329,10 @@ Generated normal-map tangent meshes are cached in `.renderer-cache/tangents/` be
 
 <details>
 <summary>Active block, exact learner progress, and verification evidence</summary>
+
+- **Completed 8.8 — Spotlight fog (2026-12-22).** Assistant implemented shader and smoke checks; no learner coding assigned. `D:/Gamedev/CppLearnRendering/shaders/sceneOutputPS.hlsl` reads c10–c13. `local_fog_source` shares point falloff and phase, weighting spot samples by `smoothstep(spot_cone.y, spot_cone.x, cone_cos)` using the beam axis and light-to-sample direction. O isolates a downward soft cone with P off and directional intensity zero. No spot shadows. S.3 remains paused, not passed. Next proposed: milestone 9 volume editing outline.
+  - **Evidence:** UTF-8 debug-directx build and renderer_core passed. Timed-out runs superseded by scene 1 standalone smoke log `D:/Gamedev/CppLearnRendering/out/spot-c81c644b2c87414288af99612b582d49.log`: runtime shaders and debug layer passed; 9,267 lit and 463,074 unlit fog pixels, unchanged transmission, matching isolated beam in zero-gain shaft mode, restoration on disable. No visual inspection or scene 2 run.
+  - **Verification 1/1 passed.** Learner explained why removing the negation makes the upper sample's direction toward the light align with the downward beam instead of illuminating the lower sample. No active question or assignment.
 
 - **Completed 8.7 — Point-light fog (2026-12-21).** Assistant implemented shader and smoke comparison; no learner coding assigned. `D:/Gamedev/CppLearnRendering/shaders/sceneOutputPS.hlsl` reads c8/c9. `point_fog_source` evaluates capped inverse-square falloff and HG per sample. `integrate_fog` adds `point_source * (1.0 - t) * result.transmittance` before advancing transmission, in both modes. P toggles warm local glow; isolate with directional intensity 0. Camera-depth clipped, no point shadows or point-to-sample fog march. S.3 remains paused, not passed. Next proposed 8.8 spot fog.
   - **8.7 evidence:** UTF-8 debug-directx build, density_volume and renderer_core passed. Combined CTest shell timed out; standalone scene 1 GPU smoke reported runtime shader and debug-layer success, 472,944 warm pixels above threshold, unchanged transmission, identical isolated point fog in zero-gain shaft mode and restoration on disable. No visual assessment or scene 2 run. Logs: `D:/Gamedev/CppLearnRendering/out/point-4556b0c5685d45fb8417338d8bfb9493/`.

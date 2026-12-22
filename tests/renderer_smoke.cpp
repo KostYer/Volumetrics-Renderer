@@ -10,7 +10,7 @@
 #include <fstream>
 #include <string>
 
-static void check_point_fog(vr::Renderer& renderer)
+static void check_local_fog(vr::Renderer& renderer)
 {
     vr::InputState isolate;
     isolate.edits.intensity = 0.0f;
@@ -50,6 +50,32 @@ static void check_point_fog(vr::Renderer& renderer)
     renderer.render(point);
     if (renderer.read_volumetrics() != dark)
         throw std::runtime_error("Disabling point light did not restore fog.");
+    vr::InputState spot;
+    spot.spot_light_key = true;
+    renderer.render(spot);
+    const auto beam = renderer.read_volumetrics();
+    if (beam.size() != dark.size()) throw std::runtime_error("Missing spot fog target.");
+    std::size_t illuminated = 0;
+    std::size_t unlit = 0;
+    for (std::size_t i = 0; i < beam.size(); i += 4)
+    {
+        if (beam[i + 3] != dark[i + 3] || !std::isfinite(beam[i]) || beam[i] < 0)
+            throw std::runtime_error("Invalid spotlight scattering or transmission.");
+        illuminated += beam[i] > dark[i] + 0.00001f;
+        unlit += dark[i + 3] < 0.99f && beam[i] == dark[i];
+    }
+    if (has_fog && (!illuminated || !unlit))
+        throw std::runtime_error("Expected both lit and unlit fog in the spotlight view.");
+    std::cout << "Spot fog: " << illuminated << " lit, " << unlit << " unlit fog pixels.\n";
+    renderer.render(shafts);
+    if (renderer.read_volumetrics() != beam)
+        throw std::runtime_error("Shaft mode or gain affected isolated spotlight fog.");
+    renderer.render({});
+    spot.toggle_additive_shafts = true;
+    spot.edits.shaft_gain = 1.0f;
+    renderer.render(spot);
+    if (renderer.read_volumetrics() != dark)
+        throw std::runtime_error("Disabling spotlight did not restore fog.");
     vr::InputState reset;
     reset.reset_light = true;
     renderer.render(reset);
@@ -73,7 +99,7 @@ int main()
         renderer.initialize(window);
         const auto initial = renderer.panel_values();
         if (initial.additive_shafts) throw std::runtime_error("Expected original fog at startup.");
-        check_point_fog(renderer);
+        check_local_fog(renderer);
         vr::InputState toggle_shafts;
         toggle_shafts.toggle_additive_shafts = true;
         renderer.render(toggle_shafts);
