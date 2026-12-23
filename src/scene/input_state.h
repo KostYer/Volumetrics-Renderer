@@ -10,6 +10,7 @@ struct PanelEdits
     std::optional<float> extinction, albedo, phase, gain, shaft_softness;
     std::optional<float> shaft_warmth, shaft_gain;
     std::optional<float> azimuth, elevation, intensity, ambient, exposure;
+    std::optional<float> scatter_exposure;
     std::optional<unsigned> slice;
 };
 
@@ -46,6 +47,7 @@ struct InputState
     bool toggle_additive_shafts = false; // One-shot panel action.
     bool toggle_adaptive_shafts = false;
     bool toggle_constant_sunlight = false;
+    bool toggle_scattering_preview = false;
     bool density_slice_previous = false, density_slice_next = false;
     bool exposure_down = false, exposure_up = false, reset_exposure = false;
     bool tone_mapping_key = false;

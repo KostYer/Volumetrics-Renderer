@@ -22,6 +22,8 @@ struct PanelValues
     float shaft_softness;
     float shaft_warmth, shaft_gain;
     bool constant_sunlight;
+    bool scattering_preview;
+    float scatter_exposure;
     bool operator==(const PanelValues&) const = default;
 };
 
@@ -92,6 +94,8 @@ private:
     bool ray_preview_enabled_ = false;
     FogBoxConstants fog_box_constants_{};
     bool fog_interval_preview_enabled_ = false;
+    bool scattering_preview_ = false;
+    float scatter_exposure_ = 0.0f;
     bool was_fog_interval_preview_key_down_ = false;
     bool was_ray_preview_key_down_ = false;
     bool camera_depth_preview_enabled_ = false;

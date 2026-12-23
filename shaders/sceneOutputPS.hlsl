@@ -184,7 +184,8 @@ cbuffer CameraRaySettings : register(b3)
     float camera_ray_padding;
     float depth_projection_a;
     float depth_projection_b;
-    float2 depth_projection_padding;
+    float scattering_preview_enabled;
+    float scatter_exposure_stops;
 };
 
 cbuffer FogBoxSettings : register(b4)
@@ -591,6 +592,13 @@ float4 scene_output_pixel(float4 position : SV_POSITION, float2 uv : TEXCOORD0) 
         float3 preview_color = direction * 0.5 + 0.5;
 
         return float4(preview_color, 1.0);
+    }
+    // After ray preview: that mode skips writing the volumetric texture.
+    if (scattering_preview_enabled > 0.5)
+    {
+        const float3 scattering = volumetric_texture.Load(int3(int2(position.xy), 0)).rgb;
+        const float3 exposed = scattering * exp2(scatter_exposure_stops);
+        return apply_display_encoding(apply_tone_mapping(float4(exposed, 1.0)));
     }
     
     float4 sceneColor = scene_texture.Sample(scene_sampler, uv);

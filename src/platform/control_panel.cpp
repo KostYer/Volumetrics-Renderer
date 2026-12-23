@@ -70,6 +70,8 @@ constexpr Row debug[]{
     {"Shadow map", &InputState::shadow_preview_key, &Values::shadow},
     {"Camera depth", &InputState::camera_depth_preview_key, &Values::depth},
     {"Fog transmission", &InputState::fog_interval_preview_key, &Values::transmission},
+    {"Scattering only", &InputState::toggle_scattering_preview, &Values::scattering_preview},
+    {"Scatter exposure", {}, {}, &Values::scatter_exposure, &PanelEdits::scatter_exposure, -8, 8, 320, "%+.2f EV"},
     {"View rays", &InputState::ray_preview_key, &Values::rays},
     {"HDR highlights", &InputState::hdr_debug_key, &Values::hdr}
 };

@@ -10,6 +10,49 @@
 #include <fstream>
 #include <string>
 
+static void check_scattering_preview(vr::Renderer& renderer)
+{
+    renderer.render({});
+    const auto baseline = renderer.read_presented_color();
+    const auto volume = renderer.read_volumetrics();
+    const auto initial = renderer.panel_values();
+    if (volume.empty() || baseline.size() != volume.size() || initial.scattering_preview)
+        throw std::runtime_error("Invalid scattering preview baseline.");
+
+    for (float stops : {0.0f, 3.0f})
+    {
+        vr::InputState preview;
+        preview.toggle_scattering_preview = stops == 0.0f;
+        preview.edits.scatter_exposure = stops;
+        preview.edits.exposure = -2.0f; // Must not affect the isolated view.
+        renderer.render(preview);
+        const auto display = renderer.read_presented_color();
+        if (display.size() != volume.size() || renderer.read_volumetrics() != volume ||
+            !renderer.panel_values().scattering_preview || renderer.panel_values().exposure != -2.0f)
+            throw std::runtime_error("Scattering preview changed integration or lost settings.");
+        for (std::size_t i = 0; i < volume.size(); ++i)
+        {
+            if (i % 4 == 3) continue;
+            const float linear = volume[i] * std::exp2(stops);
+            const float mapped = linear / (1.0f + linear);
+            const float encoded = mapped <= 0.0031308f ? 12.92f * mapped
+                : 1.055f * std::pow(mapped, 1.0f / 2.4f) - 0.055f;
+            if (std::abs(int(display[i]) - std::lround(encoded * 255.0f)) > 1)
+                throw std::runtime_error("Scattering preview differs from exposed volume RGB.");
+        }
+    }
+    vr::InputState restore;
+    restore.toggle_scattering_preview = true;
+    restore.edits.exposure = initial.exposure;
+    renderer.render(restore);
+    if (renderer.read_presented_color() != baseline)
+        throw std::runtime_error("Preview exposure leaked into normal output.");
+    vr::InputState reset;
+    reset.edits.scatter_exposure = initial.scatter_exposure;
+    renderer.render(reset);
+    std::cout << "Scattering preview: matched volume RGB at 0 and +3 EV, restored output." << std::endl;
+}
+
 static void check_constant_sunlight(vr::Renderer& renderer)
 {
     renderer.render({});
@@ -133,6 +176,7 @@ int main()
         renderer.initialize(window);
         const auto initial = renderer.panel_values();
         if (initial.additive_shafts) throw std::runtime_error("Expected original fog at startup.");
+        check_scattering_preview(renderer);
         check_constant_sunlight(renderer);
         check_local_fog(renderer);
         vr::InputState toggle_shafts;

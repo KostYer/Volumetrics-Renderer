@@ -34,7 +34,8 @@ struct CameraRayConstants
     float padding;
     float depth_projection_a;
     float depth_projection_b;
-    float depth_padding[2];
+    float scattering_preview_enabled;
+    float scatter_exposure_stops;
 };
 static_assert(std::is_standard_layout_v<CameraRayConstants>);
 static_assert(sizeof(CameraRayConstants) == 80);
