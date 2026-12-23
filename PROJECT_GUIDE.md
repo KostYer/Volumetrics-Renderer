@@ -141,6 +141,12 @@ This is the agreed direction, not a claim that these features already exist. Eac
 
 Debug visualization and adjustable parameters accompany the relevant volume blocks; they are not all postponed until milestone 9. Milestone 9 extends the earlier panel.
 
+### Orbit on main — before milestone 9
+
+1. **Orbit.1 — Scene setup only (utility).** Scene 4: authored sphere, slowly revolving blocks, black background, independent point light, no fog or emission.
+2. **Orbit.2 — Emissive material.** Make the entire sphere appear self-lit, independent of P. Only the separate point light illuminates other objects.
+3. **Orbit.3 — Point-light volumetrics.** Apply the existing point scattering path to Orbit as a separate lesson. Do not introduce a volume in the preceding steps.
+
 ### UI block — before artistic shafts
 
 1. **UI.1** Explanation only: the implemented Win32 panel, input ownership and fog gain's settings-to-shader path. No learner UI coding assignment or plumbing quiz. UI.2–UI.4 are delegated implementation, not learner tasks.
@@ -268,7 +274,7 @@ The earlier `debug-asan` build could not link because this MSVC installation lac
 | Hold + / - (also numpad + / -) | Increase/decrease ambient fill multiplier 0..4 at one unit per second; the main +/= key works without Shift |
 | 0 (also numpad 0) | Reset ambient fill to its original intensity (multiplier1), preserving its RGB tint |
 | Home | Reset directional light to the selected scene default |
-| P | Toggle point lighting on surfaces and in fog (starts disabled; independent of shaft gain and warmth) |
+| P | Toggle point lighting on surfaces and in fog (starts enabled only in Orbit; independent of shaft gain and warmth) |
 | O | Toggle spotlight on surfaces and in fog (starts disabled; 20° inner and 35° outer half-angles) |
 | H | Toggle square grayscale directional-light depth preview (starts disabled); arrows rotate its view; overrides J/G while enabled |
 | J | Toggle raw camera-depth preview (starts disabled); overrides G, near0 is black and far/clear1 is white |
@@ -298,10 +304,10 @@ The imported scene uses authored base-color factors/textures with non-PBR direct
 The original scene is preserved as `assets/scenes/scene_0.glb`. Startup selection comes from the repository-root `settings.ini`:
 
 ```ini
-scene = 1
+scene = 4
 ```
 
-The default is the tree scene (`assets/scenes/scene_1.glb`). Set `scene = 2` for the shafts debug scene or `scene = 0` for the original primitives. After changing the selected number or re-exporting an asset, build and restart. Scene numbers need not be consecutive. Every application/import-test build copies the scene directory and settings beside the executables, including newly added assets without CMake edits. Edit the repository settings as the source of truth: a build overwrites the executable-side settings copy. An executable-side edit also works on restart without a build, but is temporary until the next build. Scene assets/settings resolve relative to the executable, independently of Rider/terminal working directories. Copying does not remove stale destination assets; only the selected numbered path is loaded.
+The selected scene is Orbit (`scene = 4`). Set `scene = 1` for trees, `scene = 2` for the shafts debug scene or `scene = 0` for the original primitives. After changing the selected number or re-exporting an asset, build and restart. Scene numbers need not be consecutive. Every application/import-test build copies the scene directory and settings beside the executables, including newly added assets without CMake edits. Edit the repository settings as the source of truth: a build overwrites the executable-side settings copy. An executable-side edit also works on restart without a build, but is temporary until the next build. Scene assets/settings resolve relative to the executable, independently of Rider/terminal working directories. Copying does not remove stale destination assets; only the selected numbered path is loaded.
 
 `src/scene/startup_settings.cpp` accepts a non-negative 32-bit `scene` integer, whitespace, UTF-8 BOM and `#`/`;` comments. Missing settings or a file without a scene key defaults to0. Malformed/duplicate/unknown settings report file and line; a missing selected scene reports its path and the settings file to change. Startup scene selection is implemented; live switching/reload remains deferred. Import/core fixtures explicitly use scene0; GPU smoke follows the runtime settings.
 
@@ -325,10 +331,14 @@ Supported: embedded uncompressed GLB, static triangles, dense float positions/no
 
 Generated normal-map tangent meshes are cached in `.renderer-cache/tangents/` beside the loaded GLB (normally `out/build/<preset>/assets/scenes/.renderer-cache/tangents/`). The cache retains the complete generated vertices/indices, including tangent seam splits. Its key includes all decoded vertex attributes and indices after static transforms and UV transforms, so changed mesh data regenerates automatically while shader edits and executable rebuilds reuse it. Authored usable tangents bypass generation as before. Version/size/checksum checks reject stale or damaged entries; unavailable storage falls back to generation. Cache folders are ignored by Git and can be deleted to force regeneration. Prepared RGBA texture mip chains are also cached under the sibling `.renderer-cache/textures/` folder, keyed by embedded image bytes and color/data role. This skips PNG/JPEG decoding and CPU mip filtering on repeated launches while preserving exact pixels. Changed images or filtering versions regenerate; GPU resource creation/upload still happens each launch. First loads of uncached/changed data still incur preparation. Optional startup timing: set `VR_STARTUP_TRACE` to an output log path before launching; without it, no trace file is written.
 
+Scene 4 (Orbit) is selected in the repository settings. The numbered copy keeps the sphere from `Orbit.glb` with an ordinary warm material, omits the mist box and separates the light marker. `Scene::configure_orbit` sets the runtime point light at the origin (strength 400) and disables the sun. The 720 blocks orbit once per minute in their authored plane. P toggles illumination, not the sphere.
+
 ## Current handoff
 
 <details>
 <summary>Active block, exact learner progress, and verification evidence</summary>
+
+- **Orbit.1 complete on main (2026-12-23), assistant utility only.** No assignment, quiz or lesson credit. UTF-8 debug-directx build and 9/9 tests passed, including runtime shaders, debug layer, moving geometry, unchanged sphere center on P toggle, 4,959 light-responsive pixels and empty fog target. No visual inspection. Next on explicit continuation: **Orbit.2 emissive material**, then **Orbit.3 point-light volumetrics** before milestone 9. Earlier verification and deferrals unchanged.
 
 - **Completed 8.8 — Spotlight fog (2026-12-22).** Assistant implemented shader and smoke checks; no learner coding assigned. `D:/Gamedev/CppLearnRendering/shaders/sceneOutputPS.hlsl` reads c10–c13. `local_fog_source` shares point falloff and phase, weighting spot samples by `smoothstep(spot_cone.y, spot_cone.x, cone_cos)` using the beam axis and light-to-sample direction. O isolates a downward soft cone with P off and directional intensity zero. No spot shadows. S.3 remains paused, not passed. Next proposed: milestone 9 volume editing outline.
   - **Evidence:** UTF-8 debug-directx build and renderer_core passed. Timed-out runs superseded by scene 1 standalone smoke log `D:/Gamedev/CppLearnRendering/out/spot-c81c644b2c87414288af99612b582d49.log`: runtime shaders and debug layer passed; 9,267 lit and 463,074 unlit fog pixels, unchanged transmission, matching isolated beam in zero-gain shaft mode, restoration on disable. No visual inspection or scene 2 run.

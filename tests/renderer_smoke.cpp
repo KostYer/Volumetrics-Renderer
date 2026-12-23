@@ -81,6 +81,42 @@ static void check_local_fog(vr::Renderer& renderer)
     renderer.render(reset);
 }
 
+static void check_orbit(vr::Renderer& renderer)
+{
+    renderer.resize(800, 450);
+    renderer.render({});
+    const auto depth = renderer.read_camera_depth();
+    const auto output = renderer.read_presented_color();
+    if (!renderer.panel_values().point || output.at(0) || output.at(1) || output.at(2))
+        throw std::runtime_error("Expected Orbit point light and black background.");
+    const auto fog = renderer.read_volumetrics();
+    if (fog.size() != depth.size() * 4) throw std::runtime_error("Missing Orbit fog target.");
+    for (std::size_t i = 0; i < fog.size(); i += 4)
+        if (fog[i] || fog[i+1] || fog[i+2] || fog[i+3] != 1.0f)
+            throw std::runtime_error("Unexpected fog in Orbit.");
+
+    vr::InputState step;
+    step.delta_seconds = 1.0f;
+    renderer.render(step);
+    const auto moved = renderer.read_camera_depth();
+    constexpr std::size_t center = 225 * 800 + 400;
+    if (depth == moved || depth.at(center) >= 1 || depth.at(center) != moved.at(center))
+        throw std::runtime_error("Expected moving blocks around a fixed sphere.");
+    const auto lit = renderer.read_scene_color();
+    vr::InputState toggle;
+    toggle.point_light_key = true;
+    renderer.render(toggle);
+    const auto dark = renderer.read_scene_color();
+    if (dark.at(center * 4) <= 0 || lit.at(center * 4) != dark.at(center * 4))
+        throw std::runtime_error("The decorative sphere must remain visible independently of P.");
+    std::size_t illuminated = 0;
+    for (std::size_t i = 0; i < lit.size(); i += 4)
+        if (lit[i] > dark[i] + 0.1f) ++illuminated;
+    if (!illuminated) throw std::runtime_error("Point light did not illuminate the orbit.");
+    std::cout << "Orbit: " << illuminated << " lit pixels, fixed sphere, no fog.\n";
+    std::cout << "Debug-layer validation: " << (renderer.validate_debug_layer() ? "passed" : "unavailable") << '\n';
+}
+
 int main()
 {
     const HINSTANCE instance = GetModuleHandle(nullptr);
@@ -97,6 +133,17 @@ int main()
     {
         vr::Renderer renderer;
         renderer.initialize(window);
+        std::wstring runtime_executable(32768, L'\0');
+        const DWORD runtime_length = GetModuleFileNameW(nullptr, runtime_executable.data(),
+            static_cast<DWORD>(runtime_executable.size()));
+        if (!runtime_length || runtime_length >= runtime_executable.size())
+            throw std::runtime_error("Cannot locate GPU-test scene settings.");
+        runtime_executable.resize(runtime_length);
+        const auto scene_file = vr::resolve_startup_scene(std::filesystem::path(runtime_executable).parent_path()).filename();
+        if (scene_file == "scene_4.glb")
+            check_orbit(renderer);
+        else
+        {
         const auto initial = renderer.panel_values();
         if (initial.additive_shafts) throw std::runtime_error("Expected original fog at startup.");
         check_local_fog(renderer);
@@ -225,13 +272,6 @@ int main()
         renderer.render(select_noise);
         renderer.render({});
         if (renderer.panel_values().frequency != 4) throw std::runtime_error("F did not select Noise 4.");
-        std::wstring runtime_executable(32768, L'\0');
-        const DWORD runtime_length = GetModuleFileNameW(nullptr, runtime_executable.data(),
-            static_cast<DWORD>(runtime_executable.size()));
-        if (!runtime_length || runtime_length >= runtime_executable.size())
-            throw std::runtime_error("Cannot locate GPU-test scene settings.");
-        runtime_executable.resize(runtime_length);
-        const auto scene_file = vr::resolve_startup_scene(std::filesystem::path(runtime_executable).parent_path()).filename();
         if ((scene_file == "scene_1.glb" || scene_file == "scene_2.glb") && !attenuated)
             throw std::runtime_error("Additive shafts lost actual transmission in the volumetric target.");
         if (scene_file == "scene_2.glb")
@@ -1624,6 +1664,7 @@ int main()
             throw std::runtime_error("Resized density preview failed to restore output.");
         std::cout << "Initialization, runtime shaders, draws, minimize/restore and resize passed.\n";
         std::cout << "Debug-layer validation: " << (renderer.validate_debug_layer() ? "passed" : "unavailable") << '\n';
+        }
         }
     }
     catch (const std::exception& error)

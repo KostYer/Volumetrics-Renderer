@@ -54,6 +54,8 @@ void Renderer::create_scene_mesh_resources()
     defaults_path.replace_extension(".ini");
     const auto defaults = load_scene_defaults(defaults_path);
     scene_.apply_defaults(defaults);
+    if (path.filename() == "scene_4.glb")
+        scene_.configure_orbit(imported);
     if (defaults.background_color)
         std::copy(defaults.background_color->begin(), defaults.background_color->end(), clear_color_);
     pending_images_ = std::move(imported.images);

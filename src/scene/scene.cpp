@@ -23,6 +23,8 @@ void Scene::set_imported_geometry(const ImportedScene& imported, float aspect_ra
         if (mesh.material_index >= imported.materials.size())
             throw std::invalid_argument("Imported mesh has an invalid material index.");
     materials_ = imported.materials;
+    orbit_blocks_.clear();
+    orbit_phase_ = 0.0;
     objects_.assign(mesh_count, SceneObject{});
     for (std::size_t index = 0; index < mesh_count; ++index)
     {
@@ -74,8 +76,30 @@ void Scene::apply_defaults(const SceneDefaults& defaults)
     update(reset);
 }
 
+void Scene::configure_orbit(const ImportedScene& imported)
+{
+    // Match the authored light independently of the decorative sphere material.
+    point_light_ = PointLight{{0, 0, 0}, {1.0f, 0.89f, 0.76f}, 400.0f, true};
+    default_directional_light_.intensity = directional_light_.intensity = 0.0f;
+    orbit_blocks_.clear();
+    for (const auto& object : objects_)
+        if (imported.meshes.at(object.mesh_index).name.starts_with("Block "))
+            orbit_blocks_.push_back(object.mesh_index);
+}
+
 void Scene::update(const InputState& input)
 {
+    if (!orbit_blocks_.empty() && std::isfinite(input.delta_seconds) && input.delta_seconds > 0)
+    {
+        constexpr double turn = 2.0 * std::numbers::pi;
+        orbit_phase_ = std::fmod(orbit_phase_ + input.delta_seconds * turn / 60.0, turn);
+        for (const auto index : orbit_blocks_)
+        {
+            auto& transform = objects_[index].transform;
+            transform.rotation_y_radians = static_cast<float>(orbit_phase_);
+            transform.axis_tilt_radians = 34.0f * std::numbers::pi_v<float> / 180.0f;
+        }
+    }
     exposure_stops_ = input.edits.exposure.value_or(exposure_stops_);
     update_camera_from_input(input);
     update_light_from_input(input);

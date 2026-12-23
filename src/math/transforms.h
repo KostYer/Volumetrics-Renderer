@@ -6,6 +6,7 @@ struct ObjectTransform
 {
     float position[3];
     float rotation_y_radians;
+    float axis_tilt_radians = 0.0f; // Tilt the rotation axis around Z.
 };
 
 struct CameraState

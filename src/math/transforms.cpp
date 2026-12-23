@@ -71,10 +71,14 @@ Mat4 make_model_matrix(const ObjectTransform& object)
     const float ty = object.position[1];
     const float tz = object.position[2];
 
+    // The imported tilt is baked into vertices. Rotate in that plane: Z(t) Y(angle) Z(-t).
+    const float u = std::cos(object.axis_tilt_radians);
+    const float v = std::sin(object.axis_tilt_radians);
+    const float cross = (c - 1.0f) * u * v;
     return Mat4{{
-        {c, 0.0f, s, tx},
-        {0.0f, 1.0f, 0.0f, ty},
-        {-s, 0.0f, c, tz},
+        {1.0f + (c - 1.0f) * u * u, cross, s * u, tx},
+        {cross, 1.0f + (c - 1.0f) * v * v, s * v, ty},
+        {-s * u, -s * v, c, tz},
         {0.0f, 0.0f, 0.0f, 1.0f},
     }};
 }

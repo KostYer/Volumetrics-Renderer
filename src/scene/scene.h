@@ -25,6 +25,7 @@ class Scene
 public:
     void set_imported_geometry(const ImportedScene& imported, float aspect_ratio);
     void apply_defaults(const SceneDefaults& defaults);
+    void configure_orbit(const ImportedScene& imported);
     void update(const InputState& input);
     const std::vector<SceneObject>& objects() const { return objects_; }
     const std::vector<Material>& materials() const { return materials_; }
@@ -52,6 +53,8 @@ private:
     CameraFrame camera_frame_{};
     std::vector<SceneObject> objects_;
     std::vector<Material> materials_;
+    std::vector<std::size_t> orbit_blocks_;
+    double orbit_phase_ = 0.0;
     float reset_camera_position_[3] = {0.0f, 0.0f, -0.35f};
     float reset_camera_yaw_radians_ = 0.0f;
     float reset_camera_pitch_radians_ = 0.0f;
