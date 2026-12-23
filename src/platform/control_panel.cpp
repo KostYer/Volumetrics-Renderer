@@ -50,6 +50,7 @@ constexpr Row light[]{
     {"Sun intensity", {}, {}, &Values::intensity, &PanelEdits::intensity, 0, 4, 400},
     {"Reset directional light", &InputState::reset_light},
     {"Ambient fill", {}, {}, &Values::ambient, &PanelEdits::ambient, 0, 4, 400},
+    {"Window room HDR", &InputState::apply_window_room_hdr},
     {"Reset ambient", &InputState::reset_ambient},
     {"Point light", &InputState::point_light_key, &Values::point},
     {"Spotlight", &InputState::spot_light_key, &Values::spot}
@@ -250,6 +251,8 @@ void ControlPanel::paint()
                 }
                 else if (row.action == &InputState::density_octaves_key)
                     text(dc, line, values_.octaves == 1 ? "1  >" : "2  >", accent, DT_RIGHT);
+                else if (row.action == &InputState::apply_window_room_hdr)
+                    text(dc, line, "Apply", accent, DT_RIGHT);
                 else text(dc, line, "Reset", muted, DT_RIGHT);
             }
             y += row_height;

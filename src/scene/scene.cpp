@@ -76,6 +76,13 @@ void Scene::apply_defaults(const SceneDefaults& defaults)
 
 void Scene::update(const InputState& input)
 {
+    if (input.apply_window_room_hdr)
+    {
+        // +5 EV scales the shadow fill back to roughly its default (0.03 * 32).
+        directional_light_.intensity = 4.0f;
+        ambient_light_intensity_ = 0.03f;
+        exposure_stops_ = 5.0f;
+    }
     exposure_stops_ = input.edits.exposure.value_or(exposure_stops_);
     update_camera_from_input(input);
     update_light_from_input(input);

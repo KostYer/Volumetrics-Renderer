@@ -23,6 +23,23 @@ bool near(float a, float b)
 
 void check_exposure_controls()
 {
+    vr::Scene room;
+    const auto sun = room.directional_light();
+    vr::InputState preset;
+    preset.apply_window_room_hdr = true;
+    room.update(preset);
+    room.update({});
+    require(near(room.exposure_stops(), 5) && near(room.ambient_light_intensity(), 0.03f) &&
+        near(room.directional_light().intensity, 4), "Window room HDR preset did not persist");
+    for (int axis = 0; axis < 3; ++axis)
+        require(near(room.directional_light().direction_to_light[axis], sun.direction_to_light[axis]),
+            "Window room HDR preset rotated the sun");
+    vr::InputState restore;
+    restore.reset_light = restore.reset_ambient = restore.reset_exposure = true;
+    room.update(restore);
+    require(near(room.exposure_stops(), 0) && near(room.ambient_light_intensity(), 1) &&
+        near(room.directional_light().intensity, sun.intensity), "Lighting resets did not undo HDR preset");
+
     vr::Scene toggle_scene;
     require(toggle_scene.tone_mapping_enabled(), "Tone mapping should start enabled");
     vr::InputState toggle;

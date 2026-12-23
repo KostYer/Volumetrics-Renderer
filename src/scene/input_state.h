@@ -48,6 +48,7 @@ struct InputState
     bool toggle_adaptive_shafts = false;
     bool toggle_constant_sunlight = false;
     bool toggle_scattering_preview = false;
+    bool apply_window_room_hdr = false;
     bool density_slice_previous = false, density_slice_next = false;
     bool exposure_down = false, exposure_up = false, reset_exposure = false;
     bool tone_mapping_key = false;
