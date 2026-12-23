@@ -107,11 +107,27 @@ static void check_orbit(vr::Renderer& renderer)
     toggle.point_light_key = true;
     renderer.render(toggle);
     const auto dark = renderer.read_scene_color();
-    if (dark.at(center * 4) <= 0 || lit.at(center * 4) != dark.at(center * 4))
-        throw std::runtime_error("The decorative sphere must remain visible independently of P.");
+    vr::InputState no_fill;
+    no_fill.edits.ambient = 0.0f;
+    renderer.render(no_fill);
+    const auto emission_only = renderer.read_scene_color();
+    // Sample across the visible disk, including off-axis normals. Allow FP16 rounding.
+    constexpr float expected[] = {22.2222f, 19.7778f, 16.8889f};
+    for (int offset : {-16, 0, 16})
+        for (int channel = 0; channel < 3; ++channel)
+        {
+            const auto i = (center + offset) * 4 + channel;
+            if (lit.at(i) != dark.at(i) || dark.at(i) != emission_only.at(i) ||
+                std::abs(emission_only.at(i) - expected[channel]) > 0.02f)
+                throw std::runtime_error("Orbit emission must match authored HDR RGB without lighting.");
+        }
     std::size_t illuminated = 0;
     for (std::size_t i = 0; i < lit.size(); i += 4)
-        if (lit[i] > dark[i] + 0.1f) ++illuminated;
+        if (lit[i] > dark[i] + 0.1f)
+        {
+            if (emission_only[i] != 0.0f) throw std::runtime_error("Emission leaked onto Orbit blocks.");
+            ++illuminated;
+        }
     if (!illuminated) throw std::runtime_error("Point light did not illuminate the orbit.");
     std::cout << "Orbit: " << illuminated << " lit pixels, fixed sphere, no fog.\n";
     std::cout << "Debug-layer validation: " << (renderer.validate_debug_layer() ? "passed" : "unavailable") << '\n';

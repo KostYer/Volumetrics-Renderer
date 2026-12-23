@@ -31,6 +31,7 @@ cbuffer DrawConstants : register(b0)
     float4 color_tint;
     float4 material_params;
     float4 leaf_params;
+    float4 emission;
 };
 
 cbuffer FrameConstants : register(b1)
@@ -368,7 +369,8 @@ float4 pixel_main(PixelInput input, bool front_face : SV_IsFrontFace) : SV_TARGE
     const float3 lighting_cone = spot_light.rgb * spot_light.a * diffuse_cone_light * cone_attenuation;
     const float3 lighting_all = ambient_light.rgb + lighting_direct + lighting_point + lighting_cone;
     const float3 specular_rgb = direct_specular_rgb + point_specular_rgb + cone_specular_rgb;
-    const float4 result = float4((base_color.rgb * lighting_all) + specular_rgb, base_color.a);
+    const float3 reflected_rgb = base_color.rgb * lighting_all + specular_rgb;
+    const float4 result = float4(reflected_rgb + emission.rgb, base_color.a);
     
     return result;
 }

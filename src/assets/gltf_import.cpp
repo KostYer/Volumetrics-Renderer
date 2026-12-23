@@ -292,7 +292,8 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
         require(parsed == cgltf_result_success, "Invalid GLB header or scene JSON.");
         const std::unique_ptr<cgltf_data, decltype(&cgltf_free)> data(raw, cgltf_free);
         for (cgltf_size index = 0; index < data->extensions_required_count; ++index)
-            require(std::strcmp(data->extensions_required[index], "KHR_texture_transform") == 0,
+            require(std::strcmp(data->extensions_required[index], "KHR_texture_transform") == 0 ||
+                    std::strcmp(data->extensions_required[index], "KHR_materials_emissive_strength") == 0,
                 "Required glTF extension is not supported.");
         require(data->animations_count == 0 && data->skins_count == 0,
             "Only static scenes are supported; export without animation or skinning.");
@@ -362,6 +363,19 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
             const auto& source = data->materials[i];
             Material material;
             material.name = source.name ? source.name : "Material";
+            // Only uniform emission is supported; don't turn a masked source into a glowing mesh.
+            if (!source.emissive_texture.texture)
+            {
+                const float strength = source.has_emissive_strength
+                    ? source.emissive_strength.emissive_strength : 1.0f;
+                require(std::isfinite(strength) && strength >= 0, "Invalid emissive strength.");
+                for (int channel = 0; channel < 3; ++channel)
+                {
+                    const float factor = source.emissive_factor[channel];
+                    require(factor >= 0 && factor <= 1, "Invalid emissive factor.");
+                    material.emission[channel] = factor * strength;
+                }
+            }
             material.double_sided = source.double_sided != 0;
             require(source.alpha_mode != cgltf_alpha_mode_blend,
                 "Alpha BLEND is not supported yet; use OPAQUE or MASK.");

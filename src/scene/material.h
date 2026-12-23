@@ -10,6 +10,7 @@ struct Material
 {
     std::string name;
     float base_color[4] = {1, 1, 1, 1}; // Linear RGB and alpha.
+    float emission[3]{}; // Linear HDR RGB, including authored strength.
     int base_color_image = -1; // Index in ImportedScene::images; -1 uses white.
     bool double_sided = false;
     float alpha_cutoff = -1.0f; // Negative = opaque; otherwise glTF MASK.
