@@ -26,6 +26,7 @@ public:
     void set_imported_geometry(const ImportedScene& imported, float aspect_ratio);
     void apply_defaults(const SceneDefaults& defaults);
     void configure_orbit(const ImportedScene& imported);
+    const std::vector<std::size_t>& orbit_blocks() const { return orbit_blocks_; }
     void update(const InputState& input);
     const std::vector<SceneObject>& objects() const { return objects_; }
     const std::vector<Material>& materials() const { return materials_; }

@@ -67,6 +67,14 @@ SamplerState roughness_sampler : register(s3);
 Texture2D<float4> normal_texture : register(t4);
 SamplerState normal_sampler : register(s4);
 
+// Orbit meshes already contain authored positions. Bake before animation, without the core.
+float4 orbit_depth_vertex(VertexInput input) : SV_POSITION
+{
+    float4 p = float4(input.position, 1.0);
+    return float4(dot(view_projection_row0, p), dot(view_projection_row1, p),
+                  dot(view_projection_row2, p), dot(view_projection_row3, p));
+}
+
 PixelInput vertex_main(VertexInput input)
 {
     const float4 local_position = float4(input.position, 1.0);

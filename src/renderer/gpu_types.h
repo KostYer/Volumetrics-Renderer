@@ -47,7 +47,7 @@ struct FogBoxConstants
 {
     float world_to_local[3][4]{};
     float bounds_min[3]{};
-    float present = 0;
+    float density_profile = 0; // 0 absent, 1 authored box, 2 continuous Orbit disk
     float bounds_max[3]{};
     float preview_enabled = 0;
 };
@@ -117,7 +117,8 @@ struct FrameShaderConstants
     std::uint32_t additive_shafts_enabled;
     std::uint32_t adaptive_shafts_enabled;
     float shaft_softness;
-    std::uint32_t fog_padding;
+    std::uint32_t orbit_shadows;
+    float orbit_rotation[3][4]; // Rigid ring transform; transpose rotates samples back to the bake.
 };
 
 static_assert(std::is_standard_layout_v<FrameShaderConstants>);
@@ -133,7 +134,8 @@ static_assert(offsetof(FrameShaderConstants, fog_direct_light) == 288);
 static_assert(offsetof(FrameShaderConstants, additive_shafts_enabled) == 304);
 static_assert(offsetof(FrameShaderConstants, adaptive_shafts_enabled) == 308);
 static_assert(offsetof(FrameShaderConstants, shaft_softness) == 312);
-static_assert(sizeof(FrameShaderConstants) == 320);
+static_assert(offsetof(FrameShaderConstants, orbit_rotation) == 320);
+static_assert(sizeof(FrameShaderConstants) == 368);
 
 struct MeshGeometry
 {

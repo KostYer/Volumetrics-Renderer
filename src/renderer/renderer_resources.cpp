@@ -29,6 +29,7 @@ void Renderer::create_scene_mesh_resources()
         imported = load_glb_scene(path);
     }
     std::memcpy(scene_bounds_min_, imported.bounds_min, sizeof(scene_bounds_min_));
+    const bool is_orbit = path.filename() == "scene_4.glb";
     if (imported.fog_boxes.size() > 1)
         throw std::runtime_error("This renderer currently supports one fog_box marker per scene.");
     if (!imported.fog_boxes.empty())
@@ -37,7 +38,18 @@ void Renderer::create_scene_mesh_resources()
         std::memcpy(fog_box_constants_.world_to_local, box.world_to_local, sizeof(box.world_to_local));
         std::memcpy(fog_box_constants_.bounds_min, box.bounds_min, sizeof(box.bounds_min));
         std::memcpy(fog_box_constants_.bounds_max, box.bounds_max, sizeof(box.bounds_max));
-        fog_box_constants_.present = 1.0f;
+        fog_box_constants_.density_profile = 1.0f;
+    }
+    else if (is_orbit)
+    {
+        // Extend the medium beyond the blockers so their shadows cross real fog.
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            fog_box_constants_.world_to_local[axis][axis] = 1.0f / 6.0f;
+            fog_box_constants_.bounds_min[axis] = -1.0f;
+            fog_box_constants_.bounds_max[axis] = 1.0f;
+        }
+        fog_box_constants_.density_profile = 2.0f;
     }
     std::memcpy(scene_bounds_max_, imported.bounds_max, sizeof(scene_bounds_max_));
     if (imported.meshes.size() > (std::numeric_limits<UINT>::max)())
@@ -54,7 +66,7 @@ void Renderer::create_scene_mesh_resources()
     defaults_path.replace_extension(".ini");
     const auto defaults = load_scene_defaults(defaults_path);
     scene_.apply_defaults(defaults);
-    if (path.filename() == "scene_4.glb")
+    if (is_orbit)
         scene_.configure_orbit(imported);
     if (defaults.background_color)
         std::copy(defaults.background_color->begin(), defaults.background_color->end(), clear_color_);
@@ -263,7 +275,8 @@ void Renderer::create_srv_heap()
     // Scene color, shadow depth, camera depth, white, imported images, density, volumetrics.
     density_srv_index_ = static_cast<UINT>(4 + pending_images_.size());
     volumetric_srv_index_ = density_srv_index_ + 1;
-    srv_heap_desc.NumDescriptors = volumetric_srv_index_ + 1;
+    orbit_srv_index_ = volumetric_srv_index_ + 1;
+    srv_heap_desc.NumDescriptors = orbit_srv_index_ + 1;
     srv_heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     srv_heap_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 
@@ -277,7 +290,8 @@ void Renderer::create_frame_constant_buffers()
     for (FrameResources& frame : frame_resources_)
     {
         // Separate camera/light slots: the GPU consumes both after CPU recording finishes.
-        create_mapped_constant_buffer(2 * frame_constant_stride, frame.frame_constant_buffer, frame.frame_constants);
+        const UINT views = orbit_depth_ ? 8 : 2; // Camera, sun, optional six cube faces.
+        create_mapped_constant_buffer(views * frame_constant_stride, frame.frame_constant_buffer, frame.frame_constants);
     }
 }
 

@@ -62,6 +62,13 @@ private:
     ComPtr<ID3D12Resource> density_texture_;
     UINT density_srv_index_ = 0;
     UINT volumetric_srv_index_ = 0;
+    UINT orbit_srv_index_ = 0;
+    static constexpr UINT orbit_face_size = 512;
+    ComPtr<ID3D12Resource> orbit_depth_;
+    ComPtr<ID3D12PipelineState> orbit_depth_pipeline_;
+    bool orbit_baked_ = false;
+    bool orbit_shadows_ = true;
+    void bake_orbit_depth();
     UINT density_slice_index_ = density_texture_size / 2;
     float density_frequency_ = density_noise_frequency;
     bool density_uniform_ = true; // Start uniform for shaft comparisons; F selects noise 4.

@@ -9,6 +9,7 @@ SamplerComparisonState shadow_point_sampler : register(s1);
 Texture2D<float> camera_depth : register(t2);
 // Fullscreen output reuses the geometry roughness slot after integration.
 Texture2D<float4> volumetric_texture : register(t3);
+TextureCube<float> orbit_depth : register(t4);
 
 Texture3D<float> fog_density_texture : register(t5);
 SamplerState fog_density_sampler : register(s5); // Linear, clamp, mip0 only.
@@ -33,6 +34,8 @@ cbuffer FogSceneLight : register(b1)
     uint additive_shafts_enabled : packoffset(c19.x); // Fog panel: 0 original, 1 additive.
     uint adaptive_shafts_enabled : packoffset(c19.y);
     float shaft_softness : packoffset(c19.z); // Radius in shadow texels.
+    uint orbit_shadows : packoffset(c19.w);
+    row_major float3x4 orbit_rotation : packoffset(c20);
 };
 
 float shaft_sun_visibility(float2 uv, float2 texel_size, float biased_depth)
@@ -190,7 +193,7 @@ cbuffer FogBoxSettings : register(b4)
 {
     row_major float3x4 fog_world_to_local;
     float3 fog_bounds_min;
-    float fog_box_present;
+    float fog_density_profile; // 0 absent, 1 authored box, 2 continuous Orbit disk
     float3 fog_bounds_max;
     float fog_interval_preview_enabled;
 };
@@ -301,12 +304,22 @@ float sample_fog_density(float3 world_position)
     float3 coordinates = world_position / fog_tile_length_world;
     coordinates = float3(coordinates.x - fog_scroll_offset, coordinates.y, coordinates.z);
     float density = fog_density_texture.SampleLevel(fog_animation_sampler, coordinates, 0.0);
-    return shape_fog_density(density);
+    float shaped = shape_fog_density(density);
+    if (fog_density_profile == 2.0)
+    {
+        // One continuous layer in the 34-degree orbital plane. Only fade its outer edge.
+        float radius = length(world_position);
+        float height = dot(world_position, float3(-0.559193, 0.829038, 0.0));
+        float disk = exp2(-height * height * 60.0);
+        float outer_fade = 1.0 - smoothstep(4.1, 6.0, radius);
+        shaped *= disk * outer_fade;
+    }
+    return shaped;
 }
 
 float fog_light_transmittance(float3 world_position)
 {
-    if (fog_box_present < 0.5) return 1.0;
+    if (fog_density_profile < 0.5) return 1.0;
     
     
     float3 world_direction = normalize(fog_direction_to_light.xyz);
@@ -392,6 +405,17 @@ int shaft_step_count(float3 world_span)
     return (int)clamp(ceil(2.0 * longest_axis), 64.0, 512.0);
 }
 
+float orbit_visibility(float3 from_light)
+{
+    // The ring rotates rigidly around the source. Inverse rotation = transpose.
+    float3 local = mul(from_light, (float3x3)orbit_rotation);
+    float3 extent = abs(local);
+    float face_z = max(extent.x, max(extent.y, extent.z));
+    if (face_z <= 0.5) return 1.0;
+    float receiver = 1.0 - 0.5 / face_z;
+    return orbit_depth.SampleCmpLevelZero(shadow_point_sampler, local, receiver);
+}
+
 FogIntegration integrate_fog(float3 world_direction, float enter_distance, float exit_distance)
 {
     FogIntegration result = empty_fog();
@@ -405,6 +429,8 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
     int steps = 64;
     if (additive_shafts_enabled != 0 && adaptive_shafts_enabled != 0 && fog_interval_preview_enabled < 0.5)
         steps = shaft_step_count(world_direction * ray_length);
+    // Resolve thin shadows without undersampling longer diagonals through the disk.
+    if (fog_density_profile == 2.0) steps = (int)clamp(ceil(ray_length * 32.0), 64.0, 640.0);
     const float step_length = ray_length / steps;
 
     [loop]
@@ -412,41 +438,38 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
     {
         float sample_distance = enter_distance + (step + 0.5) * step_length;
         
-         float3 world_pos = camera_world_position + world_direction * sample_distance;
+        float3 world_pos = camera_world_position + world_direction * sample_distance;
         float density = sample_fog_density(world_pos);
-        
+        if (density <= 0.0) continue;
         float t = fog_transmittance(density * step_length);
-        
-        float shaft_visibility = directional_shadow_visibility(world_pos);
-        
-        if (additive_shafts_enabled != 0)
+        if (fog_directional_light.a > 0.0)
         {
-            const float segment_optical_depth = fog_extinction_per_world_unit * density * step_length;
-            const float3 shaft_contribution = source_color * 6.2831853 * segment_optical_depth * shaft_visibility;
-            
-            result.added_light += shaft_contribution;
+            float shaft_visibility = directional_shadow_visibility(world_pos);
+            if (additive_shafts_enabled != 0)
+            {
+                const float segment_optical_depth = fog_extinction_per_world_unit * density * step_length;
+                const float3 shaft_contribution = source_color * 6.2831853 * segment_optical_depth * shaft_visibility;
+                result.added_light += shaft_contribution;
+            }
+            else
+            {
+                // 8.6: attenuate incident directional light on its way to the sample.
+                float dir_light_transmittance = fog_light_transmittance(world_pos);
+                float3 local_added = source_color * (1 - t);
+                local_added *= shaft_visibility * dir_light_transmittance;
+                float3 contribution_at_camera = local_added * result.transmittance;
+                result.added_light += contribution_at_camera;
+            }
         }
-        else
-        {
-            float dir_light_transmittance = fog_light_transmittance(world_pos); // we dim the dir light that existed before the sample;
-            float3 local_added = source_color * (1 - t); //added fron this segment only
-            local_added *= shaft_visibility * dir_light_transmittance;
-            // 8.6 learner-owned: apply fog_light_transmittance(world_pos) here.
-            float3 contribution_at_camera = local_added * result.transmittance; //accumulated
-            /*total = C × [(1 - tA) + tA × (1 - tB)]
-                  = C × [1 - tA + tA - tA × tB]
-                  = C × (1 - tA × tB)*/
-        
-            result.added_light += contribution_at_camera;
-        }
-        
         // Local scattering uses the same camera path in both directional modes.
         [branch]
         if (point_light.a > 0.0 && fog_interval_preview_enabled < 0.5)
         {
             const float3 to_point = point_position_world.xyz - world_pos;
             const float3 point_source = local_fog_source(to_point, world_direction, point_light, false);
-            result.added_light += point_source * (1.0 - t) * result.transmittance;
+            float visibility = 1.0;
+            if (orbit_shadows != 0) visibility = orbit_visibility(-to_point);
+            result.added_light += point_source * visibility * (1.0 - t) * result.transmittance;
         }
         [branch]
         if (spot_light.a > 0.0 && fog_interval_preview_enabled < 0.5)
@@ -465,7 +488,7 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
 
 FogIntegration fog_ray_result(float2 uv, float2 pixel_position)
 {
-    if (fog_box_present < 0.5) return empty_fog();
+    if (fog_density_profile < 0.5) return empty_fog();
     
     float3 world_direction = camera_ray_direction(uv);
     float3 local_origin = mul(fog_world_to_local, float4(camera_world_position, 1.0));

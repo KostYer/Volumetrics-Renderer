@@ -87,13 +87,21 @@ static void check_orbit(vr::Renderer& renderer)
     renderer.render({});
     const auto depth = renderer.read_camera_depth();
     const auto output = renderer.read_presented_color();
+    const auto initial_fog = renderer.read_volumetrics();
+    vr::InputState bypass;
+    bypass.bypass_orbit_shadows = true;
+    renderer.render(bypass);
+    const auto reference = renderer.read_volumetrics();
+    // Startup camera: scan the clear horizontal span between the sphere and the ring.
+    for (int sign : {-1, 1})
+        for (int offset = 30; offset <= 100; ++offset)
+        {
+            const auto pixel = 225 * 800 + 400 + sign * offset;
+            if (depth.at(pixel) == 1.0f && !(reference.at(4 * pixel) > 0.01f))
+                throw std::runtime_error("Gap in Orbit scattering between sphere and ring.");
+        }
     if (!renderer.panel_values().point || output.at(0) || output.at(1) || output.at(2))
         throw std::runtime_error("Expected Orbit point light and black background.");
-    const auto fog = renderer.read_volumetrics();
-    if (fog.size() != depth.size() * 4) throw std::runtime_error("Missing Orbit fog target.");
-    for (std::size_t i = 0; i < fog.size(); i += 4)
-        if (fog[i] || fog[i+1] || fog[i+2] || fog[i+3] != 1.0f)
-            throw std::runtime_error("Unexpected fog in Orbit.");
 
     vr::InputState step;
     step.delta_seconds = 1.0f;
@@ -103,10 +111,36 @@ static void check_orbit(vr::Renderer& renderer)
     if (depth == moved || depth.at(center) >= 1 || depth.at(center) != moved.at(center))
         throw std::runtime_error("Expected moving blocks around a fixed sphere.");
     const auto lit = renderer.read_scene_color();
+    const auto glow = renderer.read_volumetrics();
     vr::InputState toggle;
     toggle.point_light_key = true;
     renderer.render(toggle);
     const auto dark = renderer.read_scene_color();
+    const auto unlit = renderer.read_volumetrics();
+    if (glow.size() != moved.size() * 4 || unlit.size() != glow.size() || glow.at(3) != 1.0f)
+        throw std::runtime_error("Expected bounded Orbit fog.");
+    std::size_t halo = 0;
+    for (std::size_t i = 0; i < glow.size(); i += 4)
+    {
+        if (unlit[i] || unlit[i+1] || unlit[i+2] || glow[i+3] != unlit[i+3])
+            throw std::runtime_error("P must remove scattering without changing transmission.");
+        if (moved[i/4] == 1.0f && glow[i+3] < 1.0f && glow[i] > 0.01f &&
+            glow[i] > glow[i+1] && glow[i+1] > glow[i+2]) ++halo;
+    }
+    if (!halo) throw std::runtime_error("Missing warm scattering against empty space.");
+    std::size_t shadowed = 0;
+    std::size_t moving_shafts = 0;
+    for (std::size_t i = 0; i < moved.size(); ++i)
+    {
+        const auto j = 4*i;
+        if (initial_fog.at(j+3) != reference.at(j+3) || initial_fog[j] > reference[j] + 0.0001f)
+            throw std::runtime_error("Shadowing must only remove light, not change transmission.");
+        if (depth[i] != 1 || moved[i] != 1 || initial_fog[j+3] >= 1) continue;
+        if (reference[j] - initial_fog[j] > 0.01f) ++shadowed;
+        if (std::abs(glow[j] - initial_fog[j]) > 0.01f) ++moving_shafts;
+    }
+    std::cout << "Orbit: " << shadowed << " shadowed fog pixels, " << moving_shafts << " moving.\n";
+    if (shadowed < 100 || moving_shafts < 100) throw std::runtime_error("Missing moving Orbit fog shadows.");
     vr::InputState no_fill;
     no_fill.edits.ambient = 0.0f;
     renderer.render(no_fill);
@@ -129,7 +163,7 @@ static void check_orbit(vr::Renderer& renderer)
             ++illuminated;
         }
     if (!illuminated) throw std::runtime_error("Point light did not illuminate the orbit.");
-    std::cout << "Orbit: " << illuminated << " lit pixels, fixed sphere, no fog.\n";
+    std::cout << "Orbit: " << illuminated << " lit pixels, fixed sphere, " << halo << " warm fog background pixels.\n";
     std::cout << "Debug-layer validation: " << (renderer.validate_debug_layer() ? "passed" : "unavailable") << '\n';
 }
 

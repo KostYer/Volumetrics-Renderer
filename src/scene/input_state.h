@@ -27,6 +27,7 @@ struct InputState
     bool light_brighter = false, light_dimmer = false, reset_light = false;
     bool ambient_brighter = false, ambient_dimmer = false, reset_ambient = false;
     bool point_light_key = false;
+    bool bypass_orbit_shadows = false;
     bool spot_light_key = false;
     bool shadow_preview_key = false;
     bool camera_depth_preview_key = false;

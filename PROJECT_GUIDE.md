@@ -184,7 +184,7 @@ Defer the remaining optimization work until after milestone 9 (volume editing). 
 
 Blender scenes are exported as GLB files and loaded at startup. Directional shadow depth → opaque/cutout HDR scene color and camera depth → full-resolution volumetric integration → fullscreen composition and display processing. `volumetric_pixel` writes linear added light (RGB) and actual transmission (A) to RGBA16F. Output loads the matching texel before exposure: original fog uses `scene * A + RGB`, additive shafts use `scene + RGB`. Both preserve scene alpha. `I` reads transmission, while density slice, camera depth and ray-only views skip integration. The two lighting modes share one march, not two passes.
 
-Fog receives directional illumination with adjustable phase, scene-shadow visibility and light-path fog attenuation. In both modes the optional point and spot lights add unshadowed scattering with distance falloff and camera-path transmission. Spot fog uses the surface beam's soft cone. Surface lighting remains non-PBR; the fog light multiplier tunes directional illumination only.
+Fog receives directional illumination with adjustable phase, scene-shadow visibility and light-path fog attenuation. In both modes the optional point and spot lights add scattering with distance falloff and camera-path transmission. Orbit uses a shadow cubemap for point-light scattering; other point and spot scattering remains unshadowed. Spot fog uses the surface beam's soft cone. Surface lighting remains non-PBR; the fog light multiplier tunes directional illumination only.
 
 ## Project structure
 
@@ -275,6 +275,7 @@ The earlier `debug-asan` build could not link because this MSVC installation lac
 | 0 (also numpad 0) | Reset ambient fill to its original intensity (multiplier1), preserving its RGB tint |
 | Home | Reset directional light to the selected scene default |
 | P | Toggle point lighting on surfaces and in fog (starts enabled only in Orbit; independent of shaft gain and warmth) |
+| Hold F11 | Orbit only: bypass cube shadows in fog without changing the point light or density. Release to restore shadows. |
 | O | Toggle spotlight on surfaces and in fog (starts disabled; 20° inner and 35° outer half-angles) |
 | H | Toggle square grayscale directional-light depth preview (starts disabled); arrows rotate its view; overrides J/G while enabled |
 | J | Toggle raw camera-depth preview (starts disabled); overrides G, near0 is black and far/clear1 is white |
@@ -338,9 +339,13 @@ Scene 4 (Orbit) is selected in the repository settings. The numbered copy keeps 
 <details>
 <summary>Active block, exact learner progress, and verification evidence</summary>
 
+- **Orbit.3 — Point-light volumetrics (2026-12-24), active.** Assistant implemented, no learner coding. User requires real volumetric shadows, not screen-space streaks (removed). Orbit fallback: one continuous tilted fog disk from the source, fading only at radii 4.1–6; replaces split core and ring that caused a dark gap. `renderer_shadow.cpp` bakes six depth views of the blocks only. `sceneOutputPS.hlsl` inverse-rotates each light-to-sample vector and integrates `point_source * visibility * (1.0 - t) * result.transmittance`. Valid for rigid rotation about the fixed light. F11 held bypasses visibility only, P removes point illumination.
+  - **Evidence:** UTF-8 debug-directx build and GPU smoke passed including runtime shaders, gap scan, moving shadows and unchanged transmission with F11. Inspected `D:/Gamedev/CppLearnRendering/out/halo-on.png` and `D:/Gamedev/CppLearnRendering/out/halo-off.png`: continuous light inside ring in both, shafts with shadows enabled. Earlier 9/9 suite covered split profile. Continuous playback and GPU cost not assessed.
+  - **Verification 0/1**, awaiting first answer, no known gap. **Question 1/1:** A ray misses all geometry but crosses the glow. With P still on, you set scattering albedo to zero and leave extinction unchanged. What happens to that pixel in the normal view and in the I preview, and why? Next after verification and explicit continuation: milestone 9 volume editing outline. Prior deferrals unchanged.
+
 - **Orbit.2 — Emissive material (2026-12-23), complete on main.** Assistant implemented; no learner coding assigned. `gltf_import.cpp` multiplies uniform emissive factor by strength (default 1; emission textures unsupported). `scene.hlsl` adds `reflected_rgb + emission.rgb` per draw before tone mapping. No fog, bloom or lighting of neighboring geometry from mesh emission.
   - **Evidence:** UTF-8 debug-directx build and 9/9 tests passed including runtime shaders and debug layer. Three sphere samples matched HDR (22.22, 19.78, 16.89) with P on, off and ambient removed; 4,959 point-responsive pixels went dark without fill and point light. Empty fog target. No visual inspection.
-  - **Verification 1/1 passed.** Learner correctly traced the per-material shader addition: with no reflected light, doubling sphere emission doubles its HDR RGB and leaves the blocks unchanged. No active question or assignment. Next on explicit continuation: Orbit.3 point-light volumetrics.
+  - **Verification 1/1 passed.** Learner correctly traced the per-material shader addition: with no reflected light, doubling sphere emission doubles its HDR RGB and leaves the blocks unchanged.
 
 - **Orbit.1 complete on main (2026-12-23), assistant utility only.** No assignment, quiz or lesson credit. UTF-8 debug-directx build and 9/9 tests passed, including runtime shaders, debug layer, moving geometry, unchanged sphere center on P toggle, 4,959 light-responsive pixels and empty fog target. No visual inspection. Earlier verification and deferrals unchanged.
 

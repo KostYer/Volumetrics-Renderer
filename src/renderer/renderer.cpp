@@ -322,7 +322,9 @@ void Renderer::render(const InputState& input)
         command_list_->Reset(current_frame_resources().command_allocator.Get(), nullptr),
         "Failed to reset command list.");
 
+    orbit_shadows_ = !input.bypass_orbit_shadows;
     update_draw_constants();
+    if (orbit_depth_ && !orbit_baked_) bake_orbit_depth();
     render_shadow_depth();
 
     D3D12_RESOURCE_BARRIER to_render_target = transition_barrier(
@@ -402,6 +404,9 @@ void Renderer::render(const InputState& input)
     density_srv.ptr += density_srv_index_ *
         device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     command_list_->SetGraphicsRootDescriptorTable(13, density_srv); // t5: 3D scalar density
+    auto orbit_srv = color_srv;
+    orbit_srv.ptr += orbit_srv_index_ * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    command_list_->SetGraphicsRootDescriptorTable(9, orbit_srv); // t4: material normal slot reused for cube depth
     const DensitySliceConstants density_slice_constants{
         density_slice_index_, density_texture_size, static_cast<float>(fog_scroll_offset_)};
     command_list_->SetGraphicsRoot32BitConstants(14, 4, &density_slice_constants, 0); // b5

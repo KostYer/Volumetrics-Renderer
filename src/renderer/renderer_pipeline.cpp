@@ -302,6 +302,13 @@ void Renderer::create_lit_mesh_pipeline()
     throw_if_failed(device_->CreateGraphicsPipelineState(&shadow_desc, IID_PPV_ARGS(&shadow_pipeline_state_)),
         "Failed to create shadow depth pipeline.");
 
+    const auto orbit_vs = compile_shader(shader_source, "orbit_depth_vertex", "vs_5_0");
+    shadow_desc.VS = {orbit_vs->GetBufferPointer(), orbit_vs->GetBufferSize()};
+    shadow_desc.PS = {};
+    shadow_desc.RasterizerState = rasterizer_state(D3D12_CULL_MODE_NONE);
+    throw_if_failed(device_->CreateGraphicsPipelineState(&shadow_desc, IID_PPV_ARGS(&orbit_depth_pipeline_)),
+        "Failed to create Orbit cube depth pipeline.");
+
     // Reuse the root signature, color output format, and blend/sample settings.
     D3D12_GRAPHICS_PIPELINE_STATE_DESC fullscreen_desc = pipeline_desc;
     fullscreen_desc.RTVFormats[0] = back_buffer_format;

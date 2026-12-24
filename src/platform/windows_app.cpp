@@ -129,6 +129,7 @@ InputState poll_input(HWND window, WindowState& state)
     input.ambient_dimmer = is_key_down(VK_OEM_MINUS) || is_key_down(VK_SUBTRACT);
     input.reset_ambient |= is_key_down('0') || is_key_down(VK_NUMPAD0);
     input.point_light_key |= is_key_down('P');
+    input.bypass_orbit_shadows = is_key_down(VK_F11);
     input.spot_light_key |= is_key_down('O');
     input.shadow_preview_key |= is_key_down('H');
     input.camera_depth_preview_key |= is_key_down('J');
