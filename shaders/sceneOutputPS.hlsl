@@ -307,11 +307,20 @@ float sample_fog_density(float3 world_position)
     float shaped = shape_fog_density(density);
     if (fog_density_profile == 2.0)
     {
+        
+        // Disk parameters
+        float angle = radians(34.0); //disk tilt
+        float thickness = 60.0;
+        float fade_start = 4.1;
+        float fade_end = 6.6;
+        float3 plane_normal = float3(-sin(angle), cos(angle), 0.0);
         // One continuous layer in the 34-degree orbital plane. Only fade its outer edge.
         float radius = length(world_position);
-        float height = dot(world_position, float3(-0.559193, 0.829038, 0.0));
-        float disk = exp2(-height * height * 60.0);
-        float outer_fade = 1.0 - smoothstep(4.1, 6.0, radius);
+       
+        // Vertical density falloff
+        float height = dot(world_position, plane_normal);
+        float disk = exp2(-height * height * thickness);
+        float outer_fade = 1.0 - smoothstep(fade_start, fade_end, radius);
         shaped *= disk * outer_fade;
     }
     return shaped;

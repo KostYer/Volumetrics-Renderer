@@ -28,6 +28,14 @@ void Renderer::create_scene_mesh_resources()
         StartupTimer timer("GLB import: " + path.string());
         imported = load_glb_scene(path);
     }
+    // Temporarily hide both concrete structures, including their shadows.
+    constexpr bool show_scene_1_blocks = false;
+    if (!show_scene_1_blocks && path.filename() == "scene_1.glb")
+    {
+        std::erase_if(imported.meshes, [](const ImportedMesh& mesh) {
+            return mesh.name == "Cube.009" || mesh.name == "Cube.026" || mesh.name == "Cube.038";
+        });
+    }
     std::memcpy(scene_bounds_min_, imported.bounds_min, sizeof(scene_bounds_min_));
     const bool is_orbit = path.filename() == "scene_4.glb";
     if (imported.fog_boxes.size() > 1)
