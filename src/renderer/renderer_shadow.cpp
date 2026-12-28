@@ -90,7 +90,7 @@ void Renderer::bake_orbit_depth()
         dsv.ptr += device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
         command_list_->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
         command_list_->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1, 0, 0, nullptr);
-        // 90 degrees at the origin. Infinite far plane, depth = 1 - 0.5 / faceZ.
+        // 90 degrees at the origin. Infinite far plane, depth = 1 - near / faceZ.
         Mat4 projection{};
         for (int row = 0; row < 3; ++row)
         {
@@ -98,7 +98,7 @@ void Renderer::bake_orbit_depth()
             projection.m[row][std::abs(axis)-1] = axis > 0 ? 1.0f : -1.0f;
         }
         std::memcpy(projection.m[3], projection.m[2], sizeof(projection.m[2]));
-        projection.m[2][3] = -0.5f;
+        projection.m[2][3] = -orbit_shadow_near_plane;
         const UINT offset = (2 + face) * frame_constant_stride;
         std::memcpy(frame.frame_constants + offset, projection.m, sizeof(projection.m));
         command_list_->SetGraphicsRootConstantBufferView(1, frame.frame_constant_buffer->GetGPUVirtualAddress() + offset);

@@ -36,6 +36,8 @@ cbuffer FogSceneLight : register(b1)
     float shaft_softness : packoffset(c19.z); // Radius in shadow texels.
     uint orbit_shadows : packoffset(c19.w);
     row_major float3x4 orbit_rotation : packoffset(c20);
+    float orbit_shadow_near_plane : packoffset(c23.x);
+    float orbit_tilt_degrees : packoffset(c23.y);
 };
 
 float shaft_sun_visibility(float2 uv, float2 texel_size, float biased_depth)
@@ -309,12 +311,12 @@ float sample_fog_density(float3 world_position)
     {
         
         // Disk parameters
-        float angle = radians(34.0); //disk tilt
+        float angle = radians(orbit_tilt_degrees);
         float thickness = 60.0;
         float fade_start = 4.1;
         float fade_end = 6.6;
         float3 plane_normal = float3(-sin(angle), cos(angle), 0.0);
-        // One continuous layer in the 34-degree orbital plane. Only fade its outer edge.
+        // One continuous layer in the orbital plane. Only fade its outer edge.
         float radius = length(world_position);
        
         // Vertical density falloff
@@ -420,9 +422,9 @@ float orbit_visibility(float3 from_light)
     float3 local = mul(from_light, (float3x3)orbit_rotation);
     float3 extent = abs(local);
     float face_z = max(extent.x, max(extent.y, extent.z));
-    if (face_z <= 0.5) return 1.0;
-    float receiver = 1.0 - 0.5 / face_z;
-    return orbit_depth.SampleCmpLevelZero(shadow_point_sampler, local, receiver);
+    if (face_z <= orbit_shadow_near_plane) return 1.0;
+    float receiver_depth = 1.0 - orbit_shadow_near_plane / face_z;
+    return orbit_depth.SampleCmpLevelZero(shadow_point_sampler, local, receiver_depth);
 }
 
 FogIntegration integrate_fog(float3 world_direction, float enter_distance, float exit_distance)

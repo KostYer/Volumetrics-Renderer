@@ -86,7 +86,8 @@ static void check_orbit(vr::Renderer& renderer)
     renderer.resize(800, 450);
     renderer.render({});
     const auto depth = renderer.read_camera_depth();
-    const auto output = renderer.read_presented_color();
+    // Check the authored background before compositing: fog can reach the top-left pixel.
+    const auto background = renderer.read_scene_color();
     const auto initial_fog = renderer.read_volumetrics();
     vr::InputState bypass;
     bypass.bypass_orbit_shadows = true;
@@ -100,8 +101,9 @@ static void check_orbit(vr::Renderer& renderer)
             if (depth.at(pixel) == 1.0f && !(reference.at(4 * pixel) > 0.01f))
                 throw std::runtime_error("Gap in Orbit scattering between sphere and ring.");
         }
-    if (!renderer.panel_values().point || output.at(0) || output.at(1) || output.at(2))
-        throw std::runtime_error("Expected Orbit point light and black background.");
+    if (!renderer.panel_values().point) throw std::runtime_error("Expected Orbit point light.");
+    if (background.at(0) || background.at(1) || background.at(2))
+        throw std::runtime_error("Expected black Orbit background before fog.");
 
     vr::InputState step;
     step.delta_seconds = 1.0f;
@@ -117,7 +119,9 @@ static void check_orbit(vr::Renderer& renderer)
     renderer.render(toggle);
     const auto dark = renderer.read_scene_color();
     const auto unlit = renderer.read_volumetrics();
-    if (glow.size() != moved.size() * 4 || unlit.size() != glow.size() || glow.at(3) != 1.0f)
+    constexpr std::size_t top_right = (800 - 1) * 4; // Outside the tilted disk at startup.
+    if (glow.size() != moved.size() * 4 || unlit.size() != glow.size() ||
+        glow.at(top_right) || glow.at(top_right+1) || glow.at(top_right+2) || glow.at(top_right+3) != 1.0f)
         throw std::runtime_error("Expected bounded Orbit fog.");
     std::size_t halo = 0;
     for (std::size_t i = 0; i < glow.size(); i += 4)

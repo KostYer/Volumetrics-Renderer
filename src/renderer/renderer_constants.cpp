@@ -73,6 +73,8 @@ FrameShaderConstants Renderer::make_frame_shader_constants(const CameraFrame& fr
     constants.additive_shafts_enabled = additive_shafts_ ? 1u : 0u;
     constants.adaptive_shafts_enabled = adaptive_shafts_ ? 1u : 0u;
     constants.shaft_softness = shaft_softness_;
+    constants.orbit_shadow_near_plane = orbit_shadow_near_plane;
+    constants.orbit_tilt_degrees = Scene::orbit_tilt_degrees;
     if (orbit_depth_)
     {
         constants.orbit_shadows = orbit_shadows_ ? 1u : 0u;

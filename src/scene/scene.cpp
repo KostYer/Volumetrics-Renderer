@@ -97,7 +97,7 @@ void Scene::update(const InputState& input)
         {
             auto& transform = objects_[index].transform;
             transform.rotation_y_radians = static_cast<float>(orbit_phase_);
-            transform.axis_tilt_radians = 34.0f * std::numbers::pi_v<float> / 180.0f;
+            transform.axis_tilt_radians = orbit_tilt_degrees * std::numbers::pi_v<float> / 180.0f;
         }
     }
     exposure_stops_ = input.edits.exposure.value_or(exposure_stops_);
