@@ -26,6 +26,8 @@ void Scene::set_imported_geometry(const ImportedScene& imported, float aspect_ra
     materials_ = imported.materials;
     orbit_blocks_.clear();
     orbit_seconds_ = 0.0;
+    shot_seconds_ = -1.0;
+    was_orbit_shot_key_down_ = false;
     objects_.assign(mesh_count, SceneObject{});
     for (std::size_t index = 0; index < mesh_count; ++index)
     {
@@ -142,6 +144,7 @@ void Scene::update(const InputState& input)
     }
     exposure_stops_ = input.edits.exposure.value_or(exposure_stops_);
     update_camera_from_input(input);
+    if (!orbit_blocks_.empty()) update_orbit_shot(input);
     update_light_from_input(input);
 
     const float exposure_direction = static_cast<float>(input.exposure_up)
@@ -215,6 +218,37 @@ void Scene::update_light_from_input(const InputState& input)
     const float intensity_input = static_cast<float>(input.light_brighter) - static_cast<float>(input.light_dimmer);
     directional_light_.intensity = std::clamp(directional_light_.intensity + intensity_input * input.delta_seconds,
         0.0f, 4.0f);
+}
+
+void Scene::update_orbit_shot(const InputState& input)
+{
+    constexpr double duration = 12.0;
+    const bool restart = input.start_orbit_shot || (input.orbit_shot_key && !was_orbit_shot_key_down_);
+    was_orbit_shot_key_down_ = input.orbit_shot_key;
+    if (input.reset_camera || input.forward || input.backward || input.left || input.right ||
+        input.up || input.down || input.mouse_down || input.camera_scroll_steps != 0)
+    {
+        shot_seconds_ = -1.0;
+        return;
+    }
+    if (restart) shot_seconds_ = 0.0;
+    else if (shot_seconds_ < 0.0) return;
+    else if (std::isfinite(input.delta_seconds) && input.delta_seconds > 0)
+        shot_seconds_ += input.delta_seconds;
+
+    const float t = static_cast<float>((std::min)(shot_seconds_ / duration, 1.0));
+    const float ease = t * t * (3.0f - 2.0f * t);
+    constexpr float degree = std::numbers::pi_v<float> / 180.0f;
+    const float distance = std::lerp(8.15f, 5.5f, ease);
+    const float elevation = 9.0f * degree * ease;
+    const auto& light = point_light_.position_world;
+    camera_position_[0] = light[0];
+    camera_position_[1] = light[1] + distance * std::sin(elevation);
+    camera_position_[2] = light[2] + distance * std::cos(elevation);
+    // Track the light with a composition offset: right of center, rising in frame.
+    camera_yaw_radians_ = std::lerp(168.0f, 169.0f, ease) * degree;
+    camera_pitch_radians_ = -elevation + std::lerp(3.0f, -5.0f, ease) * degree;
+    if (t >= 1.0f) shot_seconds_ = -1.0;
 }
 
 void Scene::update_camera_from_input(const InputState& input)

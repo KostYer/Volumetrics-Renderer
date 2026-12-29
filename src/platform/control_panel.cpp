@@ -54,6 +54,7 @@ constexpr Row light[]{
     {"Spotlight", &InputState::spot_light_key, &Values::spot}
 };
 constexpr Row view[]{
+    {"Start animation", &InputState::start_orbit_shot},
     {"Exposure", {}, {}, &Values::exposure, &PanelEdits::exposure, -8, 8, 320, "%+.2f EV"},
     {"Reset exposure", &InputState::reset_exposure},
     {"Tone mapping", &InputState::tone_mapping_key, &Values::tone},
@@ -75,6 +76,14 @@ constexpr Row debug[]{
 constexpr const char* tabs[]{"Fog", "Light", "View", "Debug"};
 constexpr std::span<const Row> pages[]{fog, light, view, debug};
 constexpr int tab_width = (right - left) / 4;
+
+std::span<const Row> visible_rows(int tab, const Values& values)
+{
+    const auto rows = pages[tab];
+    if (rows.front().action == &InputState::start_orbit_shot && !values.orbit_shot_available)
+        return rows.subspan(1);
+    return rows;
+}
 
 void fill(HDC dc, RECT area, COLORREF color)
 {
@@ -122,7 +131,7 @@ void ControlPanel::clamp_scroll()
 {
     RECT area{};
     GetClientRect(window_, &area);
-    const int content = top + static_cast<int>(pages[tab_].size()) * row_height + 8;
+    const int content = top + static_cast<int>(visible_rows(tab_, values_).size()) * row_height + 8;
     scroll_ = std::clamp(scroll_, 0, std::max(0, content - static_cast<int>(area.bottom)));
     InvalidateRect(window_, nullptr, FALSE);
 }
@@ -165,8 +174,9 @@ void ControlPanel::click(int x, int y)
     }
     if (y < top) return;
     const int index = (y - top + scroll_) / row_height;
-    if (index >= static_cast<int>(pages[tab_].size())) return;
-    const Row& row = pages[tab_][index];
+    const auto rows = visible_rows(tab_, values_);
+    if (index >= static_cast<int>(rows.size())) return;
+    const Row& row = rows[index];
     if (row.window_message) SendMessage(GetParent(window_), row.window_message, 0, 0);
     else if (row.action) pending_.*row.action = true;
     else
@@ -179,7 +189,7 @@ void ControlPanel::click(int x, int y)
 
 void ControlPanel::drag(int x)
 {
-    const Row& row = pages[tab_][dragging_];
+    const Row& row = visible_rows(tab_, values_)[dragging_];
     const float t = std::clamp(float(x - left) / (right - left), 0.0f, 1.0f);
     const float value = std::lerp(row.low, row.high, std::round(t * row.steps) / row.steps);
     if (row.edit) pending_.edits.*row.edit = value;
@@ -216,7 +226,8 @@ void ControlPanel::paint()
         }
         IntersectClipRect(dc, 0, top, area.right, area.bottom);
         int y = top - scroll_;
-        for (const Row& row : pages[tab_])
+        const auto rows = visible_rows(tab_, values_);
+        for (const Row& row : rows)
         {
             char label[40]{};
             if (!row.action && !row.window_message)
@@ -247,11 +258,13 @@ void ControlPanel::paint()
                 }
                 else if (row.action == &InputState::density_octaves_key)
                     text(dc, line, values_.octaves == 1 ? "1  >" : "2  >", accent, DT_RIGHT);
+                else if (row.action == &InputState::start_orbit_shot)
+                    text(dc, line, "Enter", accent, DT_RIGHT);
                 else text(dc, line, "Reset", muted, DT_RIGHT);
             }
             y += row_height;
         }
-        const int content = static_cast<int>(pages[tab_].size()) * row_height + 8;
+        const int content = static_cast<int>(rows.size()) * row_height + 8;
         const int visible = area.bottom - top;
         if (visible > 0 && visible < content)
         {

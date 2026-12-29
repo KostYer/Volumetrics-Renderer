@@ -116,6 +116,7 @@ InputState poll_input(HWND window, WindowState& state)
     input.down = is_key_down('Q') || is_key_down(VK_CONTROL);
     input.fast_move = is_key_down(VK_SHIFT);
     input.reset_camera |= is_key_down('R');
+    input.orbit_shot_key = is_key_down(VK_RETURN);
     input.culling_key |= is_key_down('C');
     input.desaturation_key |= is_key_down('G');
     input.light_left = is_key_down(VK_LEFT);

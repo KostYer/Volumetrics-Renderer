@@ -45,6 +45,7 @@ public:
 
 private:
     void update_camera_from_input(const InputState& input);
+    void update_orbit_shot(const InputState& input);
     void update_light_from_input(const InputState& input);
     DirectionalLight directional_light_{};
     DirectionalLight default_directional_light_{};
@@ -58,6 +59,8 @@ private:
     std::vector<Material> materials_;
     std::vector<std::size_t> orbit_blocks_;
     double orbit_seconds_ = 0.0;
+    double shot_seconds_ = -1.0; // Negative returns control to free flight.
+    bool was_orbit_shot_key_down_ = false;
     float reset_camera_position_[3] = {0.0f, 0.0f, -0.35f};
     float reset_camera_yaw_radians_ = 0.0f;
     float reset_camera_pitch_radians_ = 0.0f;

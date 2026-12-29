@@ -21,6 +21,7 @@ struct PanelValues
     bool adaptive_shafts;
     float shaft_softness;
     float shaft_warmth, shaft_gain;
+    bool orbit_shot_available = false;
     bool operator==(const PanelValues&) const = default;
 };
 

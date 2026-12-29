@@ -195,7 +195,8 @@ PanelValues Renderer::panel_values() const
         scene_.back_face_culling_enabled(), scene_.desaturation_enabled(), scene_.tone_mapping_enabled(),
         scene_.display_encoding_enabled(), shadow_preview_enabled_, camera_depth_preview_enabled_,
         hdr_debug_enabled_, ray_preview_enabled_, fog_interval_preview_enabled_, density_slice_preview_enabled_,
-        additive_shafts_, adaptive_shafts_, shaft_softness_, shaft_warmth_, shaft_gain_};
+        additive_shafts_, adaptive_shafts_, shaft_softness_, shaft_warmth_, shaft_gain_,
+        !scene_.orbit_blocks().empty()};
 }
 
 void Renderer::render(const InputState& input)

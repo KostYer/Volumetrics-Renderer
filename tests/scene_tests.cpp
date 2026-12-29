@@ -323,6 +323,50 @@ static void check_orbit_spin()
     const float expected[]{10 * std::cos(tilt), 10 * std::sin(tilt), 0};
     for (int i = 0; i < 3; ++i)
         require(near(10 * quarter.m[i][2] + quarter.m[i][3], expected[i]), "Spin displaced the orbit center");
+
+    const auto home = scene.camera_frame().camera;
+    input.orbit_shot_key = true;
+    advance(0);
+    const auto start = scene.camera_frame().camera;
+    advance(6); // Holding Enter must not repeatedly restart the shot.
+    const auto middle = scene.camera_frame().camera;
+    input.orbit_shot_key = false;
+    advance(6);
+    const auto end = scene.camera_frame().camera;
+    require(near(start.position[1], 0) && middle.position[1] > 0 && end.position[1] > middle.position[1],
+        "Orbit camera should rise from the light's level");
+    require(start.position[2] > middle.position[2] && middle.position[2] > end.position[2],
+        "Orbit camera should push in throughout the shot");
+    advance(1);
+    require(near(scene.camera_frame().camera.position[2], end.position[2]), "Shot should hold its last pose");
+    input.orbit_shot_key = true;
+    advance(0);
+    require(near(scene.camera_frame().camera.position[2], start.position[2]), "Shot should replay");
+    input.orbit_shot_key = false;
+    input.forward = true;
+    advance(0.1f);
+    input.forward = false;
+    const auto manual = scene.camera_frame().camera;
+    advance(1);
+    require(!near(manual.position[2], start.position[2]) && near(scene.camera_frame().camera.position[2], manual.position[2]),
+        "Manual movement should take over from the current pose");
+    input.orbit_shot_key = true;
+    advance(0);
+    input.orbit_shot_key = false;
+    input.reset_camera = true;
+    advance(0);
+    input.reset_camera = false;
+    advance(1);
+    require(near(scene.camera_frame().camera.position[2], home.position[2]), "Reset should cancel playback");
+    input.start_orbit_shot = true;
+    advance(0);
+    require(near(scene.camera_frame().camera.position[2], start.position[2]), "Panel should start the same shot as Enter");
+    input.start_orbit_shot = false;
+    advance(6);
+    require(near(scene.camera_frame().camera.position[2], middle.position[2]), "Panel shot should continue after click");
+    input.start_orbit_shot = true;
+    advance(0);
+    require(near(scene.camera_frame().camera.position[2], start.position[2]), "Panel should restart an active shot");
 }
 
 int main(int argc, char** argv)
