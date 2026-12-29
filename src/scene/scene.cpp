@@ -90,6 +90,7 @@ void Scene::configure_orbit(const ImportedScene& imported)
     std::uniform_real_distribution<double> degrees_per_second(12, 48);
     const auto block_material = materials_.size();
     materials_.push_back(Material{"Orbit blocks", {0, 0, 0, 1}});
+    materials_.back().point_specular_limit = 1.0f;
     for (auto& object : objects_)
     {
         const auto& mesh = imported.meshes.at(object.mesh_index);

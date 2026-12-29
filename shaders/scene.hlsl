@@ -30,8 +30,10 @@ cbuffer DrawConstants : register(b0)
     float4 model_row3;
     float4 color_tint;
     float4 material_params;
-    float4 leaf_params;
-    float4 emission;
+    float2 leaf_params;
+    float point_specular_limit;
+    float3 emission;
+    float specular_strength;
 };
 
 cbuffer FrameConstants : register(b1)
@@ -294,7 +296,7 @@ float4 pixel_main(PixelInput input, bool front_face : SV_IsFrontFace) : SV_TARGE
     //end directional light shadows  
     const float material_roughness = get_roughness(input);
     const float shininess = lerp(128.0, 4.0, material_roughness);
-    const float specular_str = .35;
+    const float specular_str = specular_strength;
    // const float3 direction = normalize(camera_position_world.xyz - world_position.xyz);
     const float3 view_direction = normalize(camera_position_world.xyz - input.world_position.xyz);
     const float3 reflected_light = reflect(-light_direction, normal);
@@ -318,16 +320,24 @@ float4 pixel_main(PixelInput input, bool front_face : SV_IsFrontFace) : SV_TARGE
     const float3 reflected_light_point = reflect(-point_light_direction, normal);
     float specular_point = pow(saturate(dot(reflected_light_point, view_direction)), shininess);
 
-      
-    //allow specular only when dot(normal, light_direction) > 0 and dot(normal, direction) > 0
-    float point_light_dot = dot(normal, point_light_direction) > 0 ? 1 : 0;
-    float point_view_dot = dot(normal, view_direction) > 0 ? 1 : 0;
-    specular_point = specular_point * point_light_dot * point_view_dot;
-    const float3 point_specular_rgb = point_light.rgb * point_light.a * attenuation * specular_point * specular_str;
+    const float point_facing = dot(normal, point_light_direction);
+    const float view_facing = dot(normal, view_direction);
+    float point_highlight = point_light.a * attenuation * specular_point * specular_str;
+    if (point_specular_limit > 0.0)
+    {
+        // Compress bright reflections before fading so the star cannot overpower the fade.
+        point_highlight /= 1.0 + point_highlight / point_specular_limit;
+        point_highlight *= smoothstep(0.0, 0.35, point_facing) * smoothstep(0.0, 0.35, view_facing);
+    }
+    else if (point_facing <= 0.0 || view_facing <= 0.0)
+    {
+        point_highlight = 0.0;
+    }
+    const float3 point_specular_rgb = point_light.rgb * point_highlight;
     //end point light specular
     
     //diffuse point light
-    const float diffuse_point_light = saturate(dot(normal, point_light_direction));
+    const float diffuse_point_light = saturate(point_facing);
     
     //end diffuse point light
     //END POINT

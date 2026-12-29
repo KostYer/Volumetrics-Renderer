@@ -25,5 +25,7 @@ struct Material
     float normal_scale = 1.0f; // glTF scale: multiply decoded XY, then normalize.
     std::uint32_t normal_wrap_u = 10497;
     std::uint32_t normal_wrap_v = 10497;
+    float specular_strength = 0.35f;
+    float point_specular_limit = 0.0f; // Positive enables soft, bounded point highlights.
 };
 }

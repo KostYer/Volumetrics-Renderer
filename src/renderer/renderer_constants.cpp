@@ -115,6 +115,8 @@ DrawConstants Renderer::make_draw_constants(const ObjectTransform& object, const
     constants.leaf_params[0] = material.autumn_leaves ? 1.0f : 0.0f;
     constants.leaf_params[1] = 2.0f;
     std::memcpy(constants.emission, material.emission, sizeof(material.emission));
+    constants.specular_strength = material.specular_strength;
+    constants.point_specular_limit = material.point_specular_limit;
     return constants;
 }
 

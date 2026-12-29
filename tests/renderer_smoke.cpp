@@ -159,15 +159,21 @@ static void check_orbit(vr::Renderer& renderer)
                 std::abs(emission_only.at(i) - expected[channel]) > 0.02f)
                 throw std::runtime_error("Orbit emission must match authored HDR RGB without lighting.");
         }
-    std::size_t illuminated = 0;
-    for (std::size_t i = 0; i < lit.size(); i += 4)
-        if (lit[i] > dark[i] + 0.1f)
+    // Changed depth identifies moving blocks independently of their color. Check before fog.
+    std::size_t highlighted_pixels = 0;
+    for (std::size_t pixel = 0; pixel < moved.size(); ++pixel)
+    {
+        if (moved[pixel] == 1.0f || moved[pixel] == depth[pixel]) continue;
+        for (int channel = 0; channel < 3; ++channel)
         {
-            if (emission_only[i] != 0.0f) throw std::runtime_error("Emission leaked onto Orbit blocks.");
-            ++illuminated;
+            const auto i = 4 * pixel + channel;
+            if (!(lit.at(i) >= 0 && lit.at(i) <= 1) || dark.at(i) != 0 || emission_only.at(i) != 0)
+                throw std::runtime_error("Orbit block highlights must be bounded and vanish without the star light.");
         }
-    if (!illuminated) throw std::runtime_error("Point light did not illuminate the orbit.");
-    std::cout << "Orbit: " << illuminated << " lit pixels, fixed sphere, " << halo << " warm fog background pixels.\n";
+        if (lit.at(4 * pixel) > 0.1f) ++highlighted_pixels;
+    }
+    if (!highlighted_pixels) throw std::runtime_error("Missing Orbit block highlights.");
+    std::cout << "Orbit: " << highlighted_pixels << " highlighted pixels, fixed sphere, " << halo << " warm fog background pixels.\n";
     std::cout << "Debug-layer validation: " << (renderer.validate_debug_layer() ? "passed" : "unavailable") << '\n';
 }
 
