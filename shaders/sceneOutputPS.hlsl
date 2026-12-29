@@ -311,9 +311,9 @@ float sample_fog_density(float3 world_position)
         
         // Disk parameters
         float angle = radians(orbit_tilt_degrees);
-        float thickness = 60.0;
-        float fade_start = 4.1;
-        float fade_end = 6.6;
+        float thickness = 70.0;
+        float fade_start = 3.1;
+        float fade_end = 8.6;
         float3 plane_normal = float3(-sin(angle), cos(angle), 0.0);
         // One continuous layer in the orbital plane. Only fade its outer edge.
         float radius = length(world_position);

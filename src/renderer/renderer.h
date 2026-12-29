@@ -63,7 +63,7 @@ private:
     UINT density_srv_index_ = 0;
     UINT volumetric_srv_index_ = 0;
     UINT orbit_srv_index_ = 0;
-    static constexpr UINT orbit_face_size = 512;
+    static constexpr UINT orbit_face_size = 1024;
     static constexpr float orbit_shadow_near_plane = 0.5f;
     ComPtr<ID3D12Resource> orbit_depth_;
     ComPtr<ID3D12PipelineState> orbit_depth_pipeline_;
