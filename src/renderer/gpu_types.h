@@ -118,7 +118,6 @@ struct FrameShaderConstants
     std::uint32_t adaptive_shafts_enabled;
     float shaft_softness;
     std::uint32_t orbit_shadows;
-    float orbit_rotation[3][4]; // Rigid ring transform; transpose rotates samples back to the bake.
     float orbit_shadow_near_plane;
     float orbit_tilt_degrees;
     float orbit_padding[2];
@@ -137,10 +136,9 @@ static_assert(offsetof(FrameShaderConstants, fog_direct_light) == 288);
 static_assert(offsetof(FrameShaderConstants, additive_shafts_enabled) == 304);
 static_assert(offsetof(FrameShaderConstants, adaptive_shafts_enabled) == 308);
 static_assert(offsetof(FrameShaderConstants, shaft_softness) == 312);
-static_assert(offsetof(FrameShaderConstants, orbit_rotation) == 320);
-static_assert(offsetof(FrameShaderConstants, orbit_shadow_near_plane) == 368);
-static_assert(offsetof(FrameShaderConstants, orbit_tilt_degrees) == 372);
-static_assert(sizeof(FrameShaderConstants) == 384);
+static_assert(offsetof(FrameShaderConstants, orbit_shadow_near_plane) == 320);
+static_assert(offsetof(FrameShaderConstants, orbit_tilt_degrees) == 324);
+static_assert(sizeof(FrameShaderConstants) == 336);
 
 struct MeshGeometry
 {

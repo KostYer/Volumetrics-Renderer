@@ -65,22 +65,24 @@ Mat4 multiply(Mat4 a, Mat4 b)
 
 Mat4 make_model_matrix(const ObjectTransform& object)
 {
-    const float s = std::sin(object.rotation_y_radians);
-    const float c = std::cos(object.rotation_y_radians);
-    const float tx = object.position[0];
-    const float ty = object.position[1];
-    const float tz = object.position[2];
-
-    // The imported tilt is baked into vertices. Rotate in that plane: Z(t) Y(angle) Z(-t).
-    const float u = std::cos(object.axis_tilt_radians);
-    const float v = std::sin(object.axis_tilt_radians);
-    const float cross = (c - 1.0f) * u * v;
-    return Mat4{{
-        {1.0f + (c - 1.0f) * u * u, cross, s * u, tx},
-        {cross, 1.0f + (c - 1.0f) * v * v, s * v, ty},
-        {-s * u, -s * v, c, tz},
+    const float s = std::sin(object.rotation_radians);
+    const float c = std::cos(object.rotation_radians);
+    const float k = 1.0f - c;
+    const auto& [x, y, z] = object.rotation_axis;
+    // Rodrigues rotation around the pivot: R * (vertex - pivot) + pivot + position.
+    Mat4 model{{
+        {c + k*x*x, k*x*y - s*z, k*x*z + s*y, 0},
+        {k*x*y + s*z, c + k*y*y, k*y*z - s*x, 0},
+        {k*x*z - s*y, k*y*z + s*x, c + k*z*z, 0},
         {0.0f, 0.0f, 0.0f, 1.0f},
     }};
+    for (int row = 0; row < 3; ++row)
+    {
+        model.m[row][3] = object.position[row] + object.pivot[row];
+        for (int col = 0; col < 3; ++col)
+            model.m[row][3] -= model.m[row][col] * object.pivot[col];
+    }
+    return model;
 }
 
 float projection_scale_from_vertical_fov(float vertical_fov_degrees)

@@ -53,7 +53,7 @@ void Renderer::create_shadow_resources()
         desc.Width = desc.Height = orbit_face_size;
         desc.DepthOrArraySize = 6;
         throw_if_failed(device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-            D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, IID_PPV_ARGS(&orbit_depth_)), "Orbit depth cube");
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(&orbit_depth_)), "Orbit depth cube");
         auto face_handle = shadow_dsv_heap_->GetCPUDescriptorHandleForHeapStart();
         dsv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DARRAY;
         dsv.Texture2DArray.ArraySize = 1;
@@ -72,8 +72,11 @@ void Renderer::create_shadow_resources()
     device_->CreateShaderResourceView(orbit_depth_.Get(), &srv, handle);
 }
 
-void Renderer::bake_orbit_depth()
+void Renderer::render_orbit_depth()
 {
+    auto to_depth = transition_barrier(orbit_depth_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+        D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    command_list_->ResourceBarrier(1, &to_depth);
     // Cube face order +X -X +Y -Y +Z -Z. Signed one-based axes: right, up, forward.
     constexpr int axes[6][3] = {{-3,2,1},{3,2,-1},{1,-3,2},{1,3,-2},{1,2,3},{-1,2,-3}};
     const D3D12_VIEWPORT viewport{0,0,float(orbit_face_size),float(orbit_face_size),0,1};
@@ -104,7 +107,10 @@ void Renderer::bake_orbit_depth()
         command_list_->SetGraphicsRootConstantBufferView(1, frame.frame_constant_buffer->GetGPUVirtualAddress() + offset);
         for (const auto index : scene_.orbit_blocks())
         {
-            const auto& mesh = *draw_items_.at(index).mesh;
+            const auto& item = draw_items_.at(index);
+            const auto& mesh = *item.mesh;
+            command_list_->SetGraphicsRootConstantBufferView(0, frame.draw_constant_buffer->GetGPUVirtualAddress()
+                + D3D12_GPU_VIRTUAL_ADDRESS(item.draw_constant_index) * draw_constant_stride);
             command_list_->IASetVertexBuffers(0, 1, &mesh.vertex_buffer_view);
             command_list_->IASetIndexBuffer(&mesh.index_buffer_view);
             command_list_->DrawIndexedInstanced(mesh.index_count, 1, 0, 0, 0);
@@ -114,7 +120,6 @@ void Renderer::bake_orbit_depth()
     auto barrier = transition_barrier(orbit_depth_.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE,
         D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     command_list_->ResourceBarrier(1, &barrier);
-    orbit_baked_ = true;
 }
 
 void Renderer::render_shadow_depth()

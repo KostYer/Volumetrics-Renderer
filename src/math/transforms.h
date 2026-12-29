@@ -5,8 +5,9 @@ namespace vr
 struct ObjectTransform
 {
     float position[3];
-    float rotation_y_radians;
-    float axis_tilt_radians = 0.0f; // Tilt the rotation axis around Z.
+    float rotation_radians;
+    float rotation_axis[3]{0, 1, 0}; // Unit vector.
+    float pivot[3]{}; // Authored point mapped to pivot + position.
 };
 
 struct CameraState

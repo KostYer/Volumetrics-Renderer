@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <numbers>
+#include <random>
 
 namespace vr
 {
@@ -24,7 +25,7 @@ void Scene::set_imported_geometry(const ImportedScene& imported, float aspect_ra
             throw std::invalid_argument("Imported mesh has an invalid material index.");
     materials_ = imported.materials;
     orbit_blocks_.clear();
-    orbit_phase_ = 0.0;
+    orbit_seconds_ = 0.0;
     objects_.assign(mesh_count, SceneObject{});
     for (std::size_t index = 0; index < mesh_count; ++index)
     {
@@ -82,9 +83,37 @@ void Scene::configure_orbit(const ImportedScene& imported)
     point_light_ = PointLight{{0, 0, 0}, {1.0f, 0.89f, 0.76f}, 400.0f, true};
     default_directional_light_.intensity = directional_light_.intensity = 0.0f;
     orbit_blocks_.clear();
-    for (const auto& object : objects_)
-        if (imported.meshes.at(object.mesh_index).name.starts_with("Block "))
-            orbit_blocks_.push_back(object.mesh_index);
+    orbit_seconds_ = 0;
+    std::mt19937 rng{std::random_device{}()};
+    std::uniform_real_distribution<float> height(-1, 1);
+    std::uniform_real_distribution<float> azimuth(0, 2 * std::numbers::pi_v<float>);
+    std::uniform_real_distribution<double> degrees_per_second(12, 48);
+    const auto block_material = materials_.size();
+    materials_.push_back(Material{"Orbit blocks", {0, 0, 0, 1}});
+    for (auto& object : objects_)
+    {
+        const auto& mesh = imported.meshes.at(object.mesh_index);
+        if (!mesh.name.starts_with("Block ") || mesh.geometry.vertices.empty()) continue;
+        orbit_blocks_.push_back(object.mesh_index);
+        object.material_index = block_material;
+        auto& transform = object.transform;
+        transform = {};
+        // Import bakes placement into the vertices. Recover each block's center.
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const auto bounds = std::ranges::minmax_element(mesh.geometry.vertices, {},
+                [axis](const Vertex& vertex) { return vertex.position[axis]; });
+            transform.pivot[axis] = (bounds.min->position[axis] + bounds.max->position[axis]) * 0.5f;
+        }
+        // Uniform direction on the sphere, sampled only once per block.
+        const float y = height(rng);
+        const float radius = std::sqrt(1 - y*y);
+        const float angle = azimuth(rng);
+        transform.rotation_axis[0] = radius * std::cos(angle);
+        transform.rotation_axis[1] = y;
+        transform.rotation_axis[2] = radius * std::sin(angle);
+        object.spin_radians_per_second = degrees_per_second(rng) * std::numbers::pi / 180.0;
+    }
 }
 
 void Scene::update(const InputState& input)
@@ -92,12 +121,22 @@ void Scene::update(const InputState& input)
     if (!orbit_blocks_.empty() && std::isfinite(input.delta_seconds) && input.delta_seconds > 0)
     {
         constexpr double turn = 2.0 * std::numbers::pi;
-        orbit_phase_ = std::fmod(orbit_phase_ + input.delta_seconds * turn / 60.0, turn);
+        orbit_seconds_ += input.delta_seconds;
+        constexpr float tilt = orbit_tilt_degrees * std::numbers::pi_v<float> / 180.0f;
+        const float phase = static_cast<float>(std::fmod(orbit_seconds_, 60.0) * turn / 60.0);
+        const Mat4 orbit = make_model_matrix({{}, phase, {-std::sin(tilt), std::cos(tilt), 0}});
         for (const auto index : orbit_blocks_)
         {
-            auto& transform = objects_[index].transform;
-            transform.rotation_y_radians = static_cast<float>(orbit_phase_);
-            transform.axis_tilt_radians = orbit_tilt_degrees * std::numbers::pi_v<float> / 180.0f;
+            auto& object = objects_[index];
+            auto& transform = object.transform;
+            transform.rotation_radians = static_cast<float>(std::fmod(orbit_seconds_ * object.spin_radians_per_second, turn));
+            // Only the center follows the ring; the spin axis stays fixed in world space.
+            for (int row = 0; row < 3; ++row)
+            {
+                transform.position[row] = -transform.pivot[row];
+                for (int col = 0; col < 3; ++col)
+                    transform.position[row] += orbit.m[row][col] * transform.pivot[col];
+            }
         }
     }
     exposure_stops_ = input.edits.exposure.value_or(exposure_stops_);

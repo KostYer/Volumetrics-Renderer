@@ -78,9 +78,6 @@ FrameShaderConstants Renderer::make_frame_shader_constants(const CameraFrame& fr
     if (orbit_depth_)
     {
         constants.orbit_shadows = orbit_shadows_ ? 1u : 0u;
-        const auto& block = scene_.objects().at(scene_.orbit_blocks().front());
-        const Mat4 rotation = make_model_matrix(block.transform);
-        std::memcpy(constants.orbit_rotation, rotation.m, sizeof(constants.orbit_rotation));
     }
     std::memcpy(constants.camera_position_world, frame.camera.position, sizeof(frame.camera.position));
     constants.camera_position_world[3] = 1.0f;

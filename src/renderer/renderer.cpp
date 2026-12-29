@@ -324,7 +324,7 @@ void Renderer::render(const InputState& input)
 
     orbit_shadows_ = !input.bypass_orbit_shadows;
     update_draw_constants();
-    if (orbit_depth_ && !orbit_baked_) bake_orbit_depth();
+    if (orbit_depth_ && orbit_shadows_) render_orbit_depth();
     render_shadow_depth();
 
     D3D12_RESOURCE_BARRIER to_render_target = transition_barrier(

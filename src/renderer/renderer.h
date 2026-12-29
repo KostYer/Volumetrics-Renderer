@@ -67,9 +67,8 @@ private:
     static constexpr float orbit_shadow_near_plane = 0.5f;
     ComPtr<ID3D12Resource> orbit_depth_;
     ComPtr<ID3D12PipelineState> orbit_depth_pipeline_;
-    bool orbit_baked_ = false;
     bool orbit_shadows_ = true;
-    void bake_orbit_depth();
+    void render_orbit_depth();
     UINT density_slice_index_ = density_texture_size / 2;
     float density_frequency_ = density_noise_frequency;
     bool density_uniform_ = true; // Start uniform for shaft comparisons; F selects noise 4.

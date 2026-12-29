@@ -35,9 +35,8 @@ cbuffer FogSceneLight : register(b1)
     uint adaptive_shafts_enabled : packoffset(c19.y);
     float shaft_softness : packoffset(c19.z); // Radius in shadow texels.
     uint orbit_shadows : packoffset(c19.w);
-    row_major float3x4 orbit_rotation : packoffset(c20);
-    float orbit_shadow_near_plane : packoffset(c23.x);
-    float orbit_tilt_degrees : packoffset(c23.y);
+    float orbit_shadow_near_plane : packoffset(c20.x);
+    float orbit_tilt_degrees : packoffset(c20.y);
 };
 
 float shaft_sun_visibility(float2 uv, float2 texel_size, float biased_depth)
@@ -418,13 +417,25 @@ int shaft_step_count(float3 world_span)
 
 float orbit_visibility(float3 from_light)
 {
-    // The ring rotates rigidly around the source. Inverse rotation = transpose.
-    float3 local = mul(from_light, (float3x3)orbit_rotation);
-    float3 extent = abs(local);
+    float3 extent = abs(from_light);
     float face_z = max(extent.x, max(extent.y, extent.z));
     if (face_z <= orbit_shadow_near_plane) return 1.0;
     float receiver_depth = 1.0 - orbit_shadow_near_plane / face_z;
-    return orbit_depth.SampleCmpLevelZero(shadow_point_sampler, local, receiver_depth);
+    return orbit_depth.SampleCmpLevelZero(shadow_point_sampler, from_light, receiver_depth);
+}
+
+// Average shadow coverage along the ray, not across neighboring shafts.
+float orbit_segment_visibility(float3 from_light, float3 segment)
+{
+    const int samples = 4;
+    float visibility = 0.0;
+    [unroll]
+    for (int i = 0; i < samples; ++i)
+    {
+        float offset = (i + 0.5) / samples - 0.5;
+        visibility += orbit_visibility(from_light + offset * segment);
+    }
+    return visibility / samples;
 }
 
 FogIntegration integrate_fog(float3 world_direction, float enter_distance, float exit_distance)
@@ -479,7 +490,8 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
             const float3 to_point = point_position_world.xyz - world_pos;
             const float3 point_source = local_fog_source(to_point, world_direction, point_light, false);
             float visibility = 1.0;
-            if (orbit_shadows != 0) visibility = orbit_visibility(-to_point);
+            if (orbit_shadows != 0)
+                visibility = orbit_segment_visibility(-to_point, world_direction * step_length);
             result.added_light += point_source * visibility * (1.0 - t) * result.transmittance;
         }
         [branch]

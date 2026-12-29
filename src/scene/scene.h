@@ -18,6 +18,7 @@ struct SceneObject
     std::size_t mesh_index = 0;
     std::size_t material_index = 0;
     ObjectTransform transform{};
+    double spin_radians_per_second = 0;
 };
 
 class Scene
@@ -56,7 +57,7 @@ private:
     std::vector<SceneObject> objects_;
     std::vector<Material> materials_;
     std::vector<std::size_t> orbit_blocks_;
-    double orbit_phase_ = 0.0;
+    double orbit_seconds_ = 0.0;
     float reset_camera_position_[3] = {0.0f, 0.0f, -0.35f};
     float reset_camera_yaw_radians_ = 0.0f;
     float reset_camera_pitch_radians_ = 0.0f;

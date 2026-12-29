@@ -285,6 +285,46 @@ void check_initial_framing(const vr::ImportedScene& imported, float aspect_ratio
 }
 }
 
+static void check_orbit_spin()
+{
+    vr::ImportedScene imported{};
+    imported.materials.resize(1);
+    auto& block = imported.meshes.emplace_back();
+    block.name = "Block test";
+    block.geometry.vertices.resize(2);
+    block.geometry.vertices[0].position[2] = 9;
+    block.geometry.vertices[1].position[2] = 11;
+    imported.meshes.emplace_back().name = "Sphere";
+    vr::Scene scene;
+    scene.set_imported_geometry(imported, 1);
+    scene.configure_orbit(imported);
+    const auto& color = scene.materials().at(scene.objects().at(0).material_index).base_color;
+    require(color[0] == 0 && color[1] == 0 && color[2] == 0 && color[3] == 1,
+        "Orbit blocks should be opaque black");
+    require(scene.objects().at(1).material_index == 0 && scene.materials().at(0).base_color[0] == 1,
+        "Orbit blocks should not recolor the sphere");
+    vr::InputState input{};
+    auto advance = [&](float seconds) {
+        input.delta_seconds = seconds;
+        scene.update(input);
+        return vr::make_model_matrix(scene.objects().at(0).transform);
+    };
+    const auto first = advance(1);
+    const auto second = advance(1);
+    const auto twice = vr::multiply(first, first);
+    const float cosine = (first.m[0][0] + first.m[1][1] + first.m[2][2] - 1) / 2;
+    require(cosine > 0.66f && cosine < 0.98f, "Expected a nonzero bounded spin");
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            require(near(twice.m[i][j], second.m[i][j]), "Spin must have constant angular velocity");
+
+    const auto quarter = advance(13);
+    constexpr float tilt = vr::Scene::orbit_tilt_degrees * std::numbers::pi_v<float> / 180;
+    const float expected[]{10 * std::cos(tilt), 10 * std::sin(tilt), 0};
+    for (int i = 0; i < 3; ++i)
+        require(near(10 * quarter.m[i][2] + quarter.m[i][3], expected[i]), "Spin displaced the orbit center");
+}
+
 int main(int argc, char** argv)
 {
     try
@@ -308,6 +348,7 @@ int main(int argc, char** argv)
             checker[8] == 0xFF303030U && checker[16] == 0xFFFFFFFFU &&
             checker[8 * 17] == 0xFF303030U, "Checker row/column layout changed");
 
+        check_orbit_spin();
         const auto model = vr::make_model_matrix({{2, 3, 4}, 0});
         const auto view = vr::make_view_matrix({{2, 3, 4}, 0});
         const auto identity = vr::multiply(view, model);
