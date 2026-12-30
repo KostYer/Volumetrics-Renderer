@@ -16,6 +16,7 @@ struct StartupSettings
 struct SceneDefaults
 {
     std::optional<CameraState> camera;
+    std::optional<float> far_plane, fog_extinction, directional_light_intensity;
     // Azimuth from +Z toward +X; elevation above the XZ plane, in degrees.
     std::optional<std::array<float, 2>> directional_light_angles;
     // Linear HDR RGB; absent keeps the renderer's existing gray background.

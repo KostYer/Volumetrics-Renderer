@@ -55,6 +55,7 @@ constexpr Row light[]{
 };
 constexpr Row view[]{
     {"Start animation", &InputState::start_orbit_shot},
+    {"Far clip", {}, {}, &Values::far_plane, &PanelEdits::far_plane, 1, 10000, 400, "%.1f"},
     {"Exposure", {}, {}, &Values::exposure, &PanelEdits::exposure, -8, 8, 320, "%+.2f EV"},
     {"Reset exposure", &InputState::reset_exposure},
     {"Tone mapping", &InputState::tone_mapping_key, &Values::tone},
@@ -191,7 +192,10 @@ void ControlPanel::drag(int x)
 {
     const Row& row = visible_rows(tab_, values_)[dragging_];
     const float t = std::clamp(float(x - left) / (right - left), 0.0f, 1.0f);
-    const float value = std::lerp(row.low, row.high, std::round(t * row.steps) / row.steps);
+    const float fraction = std::round(t * row.steps) / row.steps;
+    const float value = row.value == &Values::far_plane
+        ? row.low * std::pow(row.high / row.low, fraction)
+        : std::lerp(row.low, row.high, fraction);
     if (row.edit) pending_.edits.*row.edit = value;
     else pending_.edits.slice = static_cast<unsigned>(std::lround(value));
 }
@@ -233,7 +237,10 @@ void ControlPanel::paint()
             if (!row.action && !row.window_message)
             {
                 const float v = row.value ? values_.*row.value : static_cast<float>(values_.slice);
-                const int x = left + static_cast<int>(std::lround((right - left) * (v - row.low) / (row.high - row.low)));
+                const float fraction = row.value == &Values::far_plane
+                    ? std::log(v / row.low) / std::log(row.high / row.low)
+                    : (v - row.low) / (row.high - row.low);
+                const int x = left + static_cast<int>(std::lround((right - left) * fraction));
                 std::snprintf(label, sizeof(label), row.format, static_cast<double>(v));
                 text(dc, {left, y, right, y + 24}, row.text, ink);
                 text(dc, {left, y, right, y + 24}, label, accent, DT_RIGHT);

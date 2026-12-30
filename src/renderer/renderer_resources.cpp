@@ -74,6 +74,9 @@ void Renderer::create_scene_mesh_resources()
     defaults_path.replace_extension(".ini");
     const auto defaults = load_scene_defaults(defaults_path);
     scene_.apply_defaults(defaults);
+    if (defaults.fog_extinction)
+        default_fog_optics_.extinction_per_world_unit = *defaults.fog_extinction;
+    fog_optics_ = default_fog_optics_;
     if (is_orbit)
         scene_.configure_orbit(imported);
     if (defaults.background_color)

@@ -9,7 +9,7 @@ struct PanelEdits
 {
     std::optional<float> extinction, albedo, phase, gain, shaft_softness;
     std::optional<float> shaft_warmth, shaft_gain;
-    std::optional<float> azimuth, elevation, intensity, ambient, exposure;
+    std::optional<float> azimuth, elevation, intensity, ambient, exposure, far_plane;
     std::optional<unsigned> slice;
 };
 

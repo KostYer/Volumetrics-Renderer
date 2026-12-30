@@ -187,7 +187,8 @@ cbuffer CameraRaySettings : register(b3)
     float camera_ray_padding;
     float depth_projection_a;
     float depth_projection_b;
-    float2 depth_projection_padding;
+    float camera_far_plane;
+    float depth_projection_padding;
 };
 
 cbuffer FogBoxSettings : register(b4)
@@ -522,16 +523,13 @@ FogIntegration fog_ray_result(float2 uv, float2 pixel_position)
     
     float depth = camera_depth.Load(int3(int2(pixel_position), 0));
     
+    // Clear depth still ends at the camera's far plane, not the back of the fog box.
+    float forward_distance = camera_far_plane;
     if (depth < 1)
-    {
-        float forward_distance = depth_projection_b / (depth - depth_projection_a);
-        float forward_per_ray_unit = dot(world_direction, camera_world_forward);
-        float surface_ray_distance = forward_distance/forward_per_ray_unit;
-        
-        exit_distance = min(exit_distance, surface_ray_distance);
-        
-        enter_distance = min(enter_distance, exit_distance); //edge case
-    }
+        forward_distance = depth_projection_b / (depth - depth_projection_a);
+    float forward_per_ray_unit = dot(world_direction, camera_world_forward);
+    exit_distance = min(exit_distance, forward_distance / forward_per_ray_unit);
+    if (exit_distance <= enter_distance) return empty_fog();
   
     return integrate_fog(world_direction, enter_distance, exit_distance);
 }

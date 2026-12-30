@@ -202,6 +202,56 @@ int main()
         const auto scene_file = vr::resolve_startup_scene(std::filesystem::path(runtime_executable).parent_path()).filename();
         if (scene_file == "scene_4.glb")
             check_orbit(renderer);
+        else if (scene_file == "scene_5.glb")
+        {
+            renderer.render_first_frame();
+            const auto fog = renderer.read_volumetrics();
+            std::size_t lit = 0;
+            for (std::size_t i = 0; i < fog.size(); i += 4)
+                lit += fog[i] > 0.001f && fog[i + 3] < 0.5f;
+            if (lit == 0)
+                throw std::runtime_error("Expected visible scattering through the wide fog box.");
+            const auto brightness = [&]() {
+                const auto pixels = renderer.read_presented_color();
+                double sum = 0;
+                for (std::size_t i = 0; i < pixels.size(); i += 4)
+                    sum += pixels[i] + pixels[i + 1] + pixels[i + 2];
+                return sum / (3 * (pixels.size() / 4));
+            };
+            const double startup = brightness();
+            vr::InputState edit;
+            edit.edits.extinction = 0;
+            renderer.render(edit);
+            const double clear = brightness();
+            edit.edits.extinction = 0.08f;
+            edit.edits.azimuth = -90.0f;
+            edit.edits.intensity = 1.0f;
+            edit.edits.far_plane = 100.0f;
+            renderer.render(edit);
+            const double previous = brightness();
+            std::cout << "Mean display RGB: startup " << startup << ", no fog " << clear
+                      << ", previous settings " << previous << '\n';
+            if (!(startup > previous)) throw std::runtime_error("Simple shafts preset did not brighten the view.");
+            edit = {};
+            edit.reset_light = edit.reset_fog_optics = true;
+            edit.edits.far_plane = 1.0f;
+            renderer.render(edit);
+            const auto depth = renderer.read_camera_depth();
+            const auto clipped = renderer.read_volumetrics();
+            for (std::size_t i = 0; i < depth.size(); ++i)
+                if (depth[i] != 1 || clipped[4*i + 3] != 1)
+                    throw std::runtime_error("Far clip left distant geometry or fog visible.");
+            edit = {};
+            edit.edits.far_plane = 10000.0f;
+            renderer.render(edit);
+            if (renderer.panel_values().far_plane != 10000 || renderer.read_camera_depth() == depth)
+                throw std::runtime_error("Extending far clip did not restore geometry.");
+            edit = {};
+            edit.reset_camera = true;
+            renderer.render(edit);
+            if (renderer.panel_values().far_plane != 500 || renderer.read_volumetrics() != fog)
+                throw std::runtime_error("Scene 5 resets did not restore the startup view.");
+        }
         else
         {
         const auto initial = renderer.panel_values();

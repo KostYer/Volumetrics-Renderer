@@ -64,6 +64,9 @@ void Scene::apply_defaults(const SceneDefaults& defaults)
         reset_camera_pitch_radians_ = defaults.camera->pitch_radians;
     }
     default_directional_light_ = DirectionalLight{};
+    reset_far_plane_ = defaults.far_plane.value_or(100.0f);
+    if (defaults.directional_light_intensity)
+        default_directional_light_.intensity = *defaults.directional_light_intensity;
     if (defaults.directional_light_angles)
     {
         constexpr float radians_per_degree = std::numbers::pi_v<float> / 180.0f;
@@ -143,6 +146,9 @@ void Scene::update(const InputState& input)
         }
     }
     exposure_stops_ = input.edits.exposure.value_or(exposure_stops_);
+    if (input.edits.far_plane)
+        far_plane_ = std::clamp(*input.edits.far_plane, 1.0f, 10000.0f);
+    if (input.reset_camera) far_plane_ = reset_far_plane_;
     update_camera_from_input(input);
     if (!orbit_blocks_.empty()) update_orbit_shot(input);
     update_light_from_input(input);

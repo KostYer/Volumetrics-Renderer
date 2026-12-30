@@ -13,7 +13,7 @@ namespace vr
 struct PanelValues
 {
     float extinction, albedo, phase, gain;
-    float azimuth, elevation, intensity, ambient, exposure;
+    float azimuth, elevation, intensity, ambient, exposure, far_plane;
     unsigned slice, frequency, octaves;
     bool animation, point, spot, culling, grayscale, tone, encoding;
     bool shadow, depth, hdr, rays, transmission, slices;
@@ -80,6 +80,7 @@ private:
     bool fog_animation_enabled_ = false;
     bool was_fog_animation_key_down_ = false;
     FogOpticsConstants fog_optics_{};
+    FogOpticsConstants default_fog_optics_{};
     float fog_light_multiplier_ = default_fog_light_multiplier;
     bool additive_shafts_ = false;
     bool adaptive_shafts_ = false;

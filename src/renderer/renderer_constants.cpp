@@ -25,6 +25,7 @@ CameraRayConstants Renderer::make_camera_ray_constants() const
     // Use the same perspective depth mapping as the opaque scene pass.
     constants.depth_projection_a = projection.m[2][2];
     constants.depth_projection_b = projection.m[2][3];
+    constants.far_plane = frame.far_plane;
     return constants;
 }
 

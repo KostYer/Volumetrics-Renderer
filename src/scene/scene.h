@@ -81,7 +81,8 @@ private:
     bool was_display_encoding_key_down_ = false;
     
     float near_plane_ = 0.1f;
-    float far_plane_ = 100.0f;
+    float reset_far_plane_ = 100.0f;
+    float far_plane_ = reset_far_plane_;
     //float projection_scale_ = 2.15f;
     float vertical_fov_degrees_ = 50.0f;
     float camera_move_speed_ = 12.1f;

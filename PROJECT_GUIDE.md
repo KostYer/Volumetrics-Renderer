@@ -266,7 +266,8 @@ The earlier `debug-asan` build could not link because this MSVC installation lac
 | E / Space, Q / Ctrl | Move up/down along world Y |
 | Hold Shift | Move three times faster |
 | Hold left mouse button and move | Camera yaw and pitch; vertical look limited to -89..89 degrees |
-| R | Reset to the selected scene startup camera position and orientation |
+| View → Far clip | Logarithmic slider, 1–10,000 world units. Clips surfaces and fog. Scene 5 starts at 500; others at 100. |
+| R | Reset to the selected scene startup camera position, orientation and far clip |
 | C | Toggle back-face culling |
 | G | Toggle desaturation in the always-on fullscreen output pass (starts disabled) |
 | Arrow keys | Turn directional light: Left/Right azimuth, Up/Down elevation |
@@ -284,7 +285,7 @@ The earlier `debug-asan` build could not link because this MSVC installation lac
 | I | Toggle fog transmittance preview; white means full transmission/no fog, darker means less light survives. Uses depth-clipped fog intervals and threshold-shaped texture density integrated along the ray with adjustable extinction (default0.08). Overrides U/G; H/J still override. |
 | F1 / F2 | Hold to decrease/increase fog extinction,0..0.4 (default0.08), at0.08 per second. Higher values remove more background light. |
 | F3 / F4 | Hold to decrease/increase fog scattering albedo,0..1 (default0.9), at0.5 per second. At fixed extinction this changes scattering versus absorption. Scales directional fog added light without changing transmission. |
-| F5 | Reset fog extinction/albedo/g/light multiplier to0.08/0.9/0/1; preserves density, animation and scene-light settings. |
+| F5 | Reset fog extinction to the scene default (0.018 in Scene 5, otherwise 0.08) and albedo/g/light multiplier to 0.9/0/1; preserves density, animation and scene-light settings. |
 | F6 / F7 | Hold to decrease/increase fog phase g,-0.8..0.8, at0.5 per second. Starts0 (isotropic). Positive g favors forward scattering; negative g favors backward scattering;0 is isotropic. |
 | F8 / F9 | Hold to decrease/increase the fog light multiplier,0..48 at12 per second (default1). Changes incident directional light used by fog while preserving surface lighting and fog transmission. Artistic calibration for the current relative light units. |
 | N | Toggle raw grayscale density slice inspection (black0, white1), overriding other previews and color processing. |
@@ -305,10 +306,12 @@ The imported scene uses authored base-color factors/textures with non-PBR direct
 The original scene is preserved as `assets/scenes/scene_0.glb`. Startup selection comes from the repository-root `settings.ini`:
 
 ```ini
-scene = 4
+scene = 5
 ```
 
-The selected scene is Orbit (`scene = 4`). Set `scene = 1` for trees, `scene = 2` for the shafts debug scene or `scene = 0` for the original primitives. After changing the selected number or re-exporting an asset, build and restart. Scene numbers need not be consecutive. Every application/import-test build copies the scene directory and settings beside the executables, including newly added assets without CMake edits. Edit the repository settings as the source of truth: a build overwrites the executable-side settings copy. An executable-side edit also works on restart without a build, but is temporary until the next build. Scene assets/settings resolve relative to the executable, independently of Rider/terminal working directories. Copying does not remove stale destination assets; only the selected numbered path is loaded.
+Scene 5 is Simple Shafts. In the numbered copy of `ShaftsSceneSimple.glb`, tag `fogVolume1` (wide) with `extras.vr_type = "fog_box"` and exclude both `fogVolume2` (narrow) and `Cube.003` (vertical back wall) from the scene roots. Only one volume should be active; neither is surface geometry.
+
+Set `scene = 4` for Orbit, `scene = 1` for trees, `scene = 2` for the shafts debug scene or `scene = 0` for the original primitives. After changing the selected number or re-exporting an asset, build and restart. Scene numbers need not be consecutive. Every application/import-test build copies the scene directory and settings beside the executables, including newly added assets without CMake edits. Edit the repository settings as the source of truth: a build overwrites the executable-side settings copy. An executable-side edit also works on restart without a build, but is temporary until the next build. Scene assets/settings resolve relative to the executable, independently of Rider/terminal working directories. Copying does not remove stale destination assets; only the selected numbered path is loaded.
 
 `src/scene/startup_settings.cpp` accepts a non-negative 32-bit `scene` integer, whitespace, UTF-8 BOM and `#`/`;` comments. Missing settings or a file without a scene key defaults to0. Malformed/duplicate/unknown settings report file and line; a missing selected scene reports its path and the settings file to change. Startup scene selection is implemented; live switching/reload remains deferred. Import/core fixtures explicitly use scene0; GPU smoke follows the runtime settings.
 

@@ -189,7 +189,7 @@ PanelValues Renderer::panel_values() const
     return {fog_optics_.extinction_per_world_unit, fog_optics_.scattering_albedo,
         fog_optics_.phase_g, fog_light_multiplier_, std::atan2(d[0], d[2]) * degrees,
         std::atan2(d[1], std::hypot(d[0], d[2])) * degrees, light.intensity,
-        scene_.ambient_light_intensity(), scene_.exposure_stops(), density_slice_index_,
+        scene_.ambient_light_intensity(), scene_.exposure_stops(), scene_.camera_frame().far_plane, density_slice_index_,
         density_uniform_ ? 0u : static_cast<unsigned>(density_frequency_), density_octave_count_,
         fog_animation_enabled_, scene_.point_light().enabled, scene_.spot_light().enabled,
         scene_.back_face_culling_enabled(), scene_.desaturation_enabled(), scene_.tone_mapping_enabled(),
@@ -245,7 +245,7 @@ void Renderer::render(const InputState& input)
     }
     if (input.reset_fog_optics)
     {
-        fog_optics_ = {};
+        fog_optics_ = default_fog_optics_;
         fog_light_multiplier_ = default_fog_light_multiplier;
     }
     if (input.fog_animation_key && !was_fog_animation_key_down_)

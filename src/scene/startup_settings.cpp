@@ -93,6 +93,24 @@ SceneDefaults load_scene_defaults(const std::filesystem::path& path)
         if (equals == std::string_view::npos) fail("Expected key = values.");
         const auto key = trim(text.substr(0, equals));
         const bool position = key == "camera_position";
+        if (key == "far_plane" || key == "fog_extinction" || key == "directional_light_intensity")
+        {
+            std::istringstream tokens{std::string(text.substr(equals + 1))};
+            tokens.imbue(std::locale::classic());
+            float value;
+            std::string extra;
+            if (!(tokens >> value) || !std::isfinite(value) || tokens >> extra)
+                fail("Expected one finite numeric value.");
+            auto set = [&](std::optional<float>& target, float low, float high) {
+                if (target) fail("Duplicate scene-default setting.");
+                if (value < low || value > high) fail("Scene-default value out of range.");
+                target = value;
+            };
+            if (key == "far_plane") set(defaults.far_plane, 1, 10000);
+            else if (key == "fog_extinction") set(defaults.fog_extinction, 0, 0.4f);
+            else set(defaults.directional_light_intensity, 0, 4);
+            continue;
+        }
         const bool angles = key == "camera_angles";
         const bool light = key == "directional_light_angles";
         const bool background = key == "background_color";

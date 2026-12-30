@@ -7,8 +7,7 @@
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
-#include <algorithm>
-#include <chrono>
+#include <algorithm>c
 
 namespace
 {
@@ -343,6 +342,17 @@ int main(int argc, char** argv)
             R"("name":"Cube","extras": { "vr_type" : "fog_\u0062ox" })"));
         require(vr::load_glb_scene(scratch).meshes.size() + 1 == baseline.meshes.size(),
             "Escaped fog marker was not recognized");
+
+        const auto simple = vr::load_glb_scene(directory / "assets/scenes/scene_5.glb");
+        require(simple.fog_boxes.size() == 1 && simple.fog_boxes.front().name == "fogVolume1",
+            "Simple shafts must use only the wide fog volume");
+        require(simple.meshes.size() == 3, "Simple shafts must have three active surfaces");
+        for (const auto& mesh : simple.meshes)
+        {
+            require(mesh.name != "Cube.003", "Disabled vertical wall reached surface/shadow geometry");
+            require(mesh.name != "fogVolume1" && mesh.name != "fogVolume2",
+                "Simple shafts fog marker reached surface/shadow geometry");
+        }
 
         // Exercise the new real scene's 32-bit path and image/material ownership.
         const auto shafts_scene = vr::load_glb_scene(directory / "assets/scenes/scene_2.glb");
