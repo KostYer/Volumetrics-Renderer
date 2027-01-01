@@ -37,6 +37,7 @@ cbuffer FogSceneLight : register(b1)
     uint orbit_shadows : packoffset(c19.w);
     float orbit_shadow_near_plane : packoffset(c20.x);
     float orbit_tilt_degrees : packoffset(c20.y);
+    uint fine_fog_shadows : packoffset(c20.z);
 };
 
 float shaft_sun_visibility(float2 uv, float2 texel_size, float biased_depth)
@@ -137,6 +138,10 @@ float directional_shadow_visibility(float3 world_position)
     
     
     
+    // Preserve narrow openings between leaves instead of averaging across adjacent blockers.
+    if (fine_fog_shadows != 0)
+        return directional_shadow_map.SampleCmpLevelZero(shadow_point_sampler, shadow_uv, receiver_depth - shadow_bias);
+
     float accumulated_visibility = 0.0;
     for (int y = -2; y <= 2; ++y)
     {
@@ -195,7 +200,7 @@ cbuffer FogBoxSettings : register(b4)
 {
     row_major float3x4 fog_world_to_local;
     float3 fog_bounds_min;
-    float fog_density_profile; // 0 absent, 1 authored box, 2 continuous Orbit disk
+    float fog_density_profile; // 0 absent, 1 authored box, 2 continuous Orbit disk, 3 global uniform
     float3 fog_bounds_max;
     float fog_interval_preview_enabled;
 };
@@ -303,6 +308,7 @@ float shape_fog_density (float raw_density) //cut off trashhold value
 // Shared by camera and light rays: identical world scale, animation and threshold.
 float sample_fog_density(float3 world_position)
 {
+    if (fog_density_profile == 3.0) return 1.0;
     float3 coordinates = world_position / fog_tile_length_world;
     coordinates = float3(coordinates.x - fog_scroll_offset, coordinates.y, coordinates.z);
     float density = fog_density_texture.SampleLevel(fog_animation_sampler, coordinates, 0.0);
@@ -330,7 +336,8 @@ float sample_fog_density(float3 world_position)
 
 float fog_light_transmittance(float3 world_position)
 {
-    if (fog_density_profile < 0.5) return 1.0;
+    // Global fog treats the sun as constant incident illumination, still shadowed by geometry.
+    if (fog_density_profile < 0.5 || fog_density_profile == 3.0) return 1.0;
     
     
     float3 world_direction = normalize(fog_direction_to_light.xyz);
@@ -515,11 +522,6 @@ FogIntegration fog_ray_result(float2 uv, float2 pixel_position)
     if (fog_density_profile < 0.5) return empty_fog();
     
     float3 world_direction = camera_ray_direction(uv);
-    float3 local_origin = mul(fog_world_to_local, float4(camera_world_position, 1.0));
-    float3 local_direction = mul(fog_world_to_local, float4(world_direction, 0.0));
-    float enter_distance, exit_distance;
-    if (!intersect_fog_box(local_origin, local_direction, enter_distance, exit_distance))
-        return empty_fog();
     
     float depth = camera_depth.Load(int3(int2(pixel_position), 0));
     
@@ -528,7 +530,16 @@ FogIntegration fog_ray_result(float2 uv, float2 pixel_position)
     if (depth < 1)
         forward_distance = depth_projection_b / (depth - depth_projection_a);
     float forward_per_ray_unit = dot(world_direction, camera_world_forward);
-    exit_distance = min(exit_distance, forward_distance / forward_per_ray_unit);
+    float ray_distance = forward_distance / forward_per_ray_unit;
+    if (fog_density_profile == 3.0)
+        return integrate_fog(world_direction, 0.0, ray_distance);
+
+    float3 local_origin = mul(fog_world_to_local, float4(camera_world_position, 1.0)).xyz;
+    float3 local_direction = mul(fog_world_to_local, float4(world_direction, 0.0)).xyz;
+    float enter_distance, exit_distance;
+    if (!intersect_fog_box(local_origin, local_direction, enter_distance, exit_distance))
+        return empty_fog();
+    exit_distance = min(exit_distance, ray_distance);
     if (exit_distance <= enter_distance) return empty_fog();
   
     return integrate_fog(world_direction, enter_distance, exit_distance);

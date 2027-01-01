@@ -1,6 +1,7 @@
 #include "platform/control_panel.h"
 #include <windowsx.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <span>
@@ -28,6 +29,8 @@ struct Row
 };
 
 constexpr Row fog[]{
+    {"Tree canopy view", &InputState::canopy_view},
+    {"Fine fog shadows", &InputState::toggle_fine_fog_shadows, &Values::fine_fog_shadows},
     {"Additive shafts", &InputState::toggle_additive_shafts, &Values::additive_shafts},
     {"Adaptive shaft steps", &InputState::toggle_adaptive_shafts, &Values::adaptive_shafts},
     {"Shaft softness", {}, {}, &Values::shaft_softness, &PanelEdits::shaft_softness, 0, 16, 160, "%.1f"},
@@ -43,6 +46,11 @@ constexpr Row fog[]{
     {"Animate density", &InputState::fog_animation_key, &Values::animation},
     {"Reset drift", &InputState::reset_fog_animation}
 };
+constexpr auto simple_shafts_fog = [] {
+    auto rows = std::to_array(fog);
+    rows[0] = {"Fog box depth", &InputState::toggle_double_fog_depth, &Values::double_fog_depth};
+    return rows;
+}();
 constexpr Row light[]{
     {"Azimuth", {}, {}, &Values::azimuth, &PanelEdits::azimuth, -180, 180, 360, "%.0f deg"},
     {"Elevation", {}, {}, &Values::elevation, &PanelEdits::elevation, -89, 89, 178, "%.0f deg"},
@@ -80,7 +88,13 @@ constexpr int tab_width = (right - left) / 4;
 
 std::span<const Row> visible_rows(int tab, const Values& values)
 {
-    const auto rows = pages[tab];
+    auto rows = pages[tab];
+    if (rows.front().action == &InputState::canopy_view)
+    {
+        if (values.global_fog) rows = rows.first(rows.size() - 4); // No noise or drift controls.
+        if (values.fog_depth_available) return simple_shafts_fog;
+        if (!values.canopy_available) return rows.subspan(1);
+    }
     if (rows.front().action == &InputState::start_orbit_shot && !values.orbit_shot_available)
         return rows.subspan(1);
     return rows;
@@ -256,7 +270,9 @@ void ControlPanel::paint()
                 if (row.enabled || row.window_message == toggle_timing_message)
                 {
                     const bool on = row.enabled ? values_.*row.enabled : timing_enabled_;
-                    text(dc, line, on ? "ON" : "OFF", on ? accent : muted, DT_RIGHT);
+                    const char* state = row.action == &InputState::toggle_double_fog_depth
+                        ? (on ? "2x" : "1x") : (on ? "ON" : "OFF");
+                    text(dc, line, state, on ? accent : muted, DT_RIGHT);
                 }
                 else if (row.action == &InputState::density_frequency_key)
                 {
@@ -265,6 +281,8 @@ void ControlPanel::paint()
                 }
                 else if (row.action == &InputState::density_octaves_key)
                     text(dc, line, values_.octaves == 1 ? "1  >" : "2  >", accent, DT_RIGHT);
+                else if (row.action == &InputState::canopy_view)
+                    text(dc, line, "Apply", accent, DT_RIGHT);
                 else if (row.action == &InputState::start_orbit_shot)
                     text(dc, line, "Enter", accent, DT_RIGHT);
                 else text(dc, line, "Reset", muted, DT_RIGHT);

@@ -202,6 +202,40 @@ int main()
         const auto scene_file = vr::resolve_startup_scene(std::filesystem::path(runtime_executable).parent_path()).filename();
         if (scene_file == "scene_4.glb")
             check_orbit(renderer);
+        else if (renderer.panel_values().global_fog)
+        {
+            renderer.render_first_frame();
+            const auto fog = renderer.read_volumetrics();
+            if (fog.empty() || renderer.panel_values().fog_depth_available)
+                throw std::runtime_error("Missing global fog or stale box controls.");
+            bool lit = false;
+            for (std::size_t i = 0; i < fog.size(); i += 4)
+            {
+                if (!std::isfinite(fog[i]) || !(fog[i+3] >= 0 && fog[i+3] <= 1))
+                    throw std::runtime_error("Invalid global scattering or transmission.");
+                lit |= fog[i] > 0.001f && fog[i+3] < 1;
+            }
+            if (!lit && scene_file == "scene_6.glb")
+                throw std::runtime_error("No courtyard scattering.");
+
+            // Odd dimensions put the central sample exactly on the forward axis.
+            renderer.resize(641, 361);
+            vr::InputState clip{};
+            clip.edits.extinction = 0.2f;
+            clip.edits.far_plane = 1.0f;
+            clip.density_frequency_key = clip.fog_animation_key = true;
+            renderer.render(clip);
+            const auto depth = renderer.read_camera_depth();
+            const auto clipped = renderer.read_volumetrics();
+            constexpr std::size_t center = 180 * 641 + 320;
+            if (renderer.panel_values().frequency || renderer.panel_values().animation)
+                throw std::runtime_error("Uniform fog accepted density changes.");
+            if (scene_file == "scene_6.glb" && depth.at(center) != 1)
+                throw std::runtime_error("Expected clear courtyard center at one unit.");
+            if (depth.at(center) == 1 && !(std::abs(clipped.at(4*center+3) - std::exp(-0.2f)) < 0.001f))
+                throw std::runtime_error("Uniform transmission did not match Beer-Lambert.");
+            renderer.validate_debug_layer();
+        }
         else if (scene_file == "scene_5.glb")
         {
             renderer.render_first_frame();
@@ -219,6 +253,20 @@ int main()
                 return sum / (3 * (pixels.size() / 4));
             };
             const double startup = brightness();
+            vr::InputState depth_toggle{};
+            depth_toggle.toggle_double_fog_depth = true;
+            if (!renderer.panel_values().fog_depth_available || renderer.panel_values().double_fog_depth)
+                throw std::runtime_error("Expected Scene 5 to start at original fog depth.");
+            renderer.render(depth_toggle);
+            const auto deeper = renderer.read_volumetrics();
+            std::size_t darker = 0;
+            for (std::size_t i = 3; i < fog.size(); i += 4)
+                darker += deeper[i] < fog[i];
+            if (!renderer.panel_values().double_fog_depth || darker == 0)
+                throw std::runtime_error("Doubling fog depth did not reduce transmission.");
+            renderer.render(depth_toggle);
+            if (renderer.panel_values().double_fog_depth || renderer.read_volumetrics() != fog)
+                throw std::runtime_error("Original fog depth was not restored.");
             vr::InputState edit;
             edit.edits.extinction = 0;
             renderer.render(edit);

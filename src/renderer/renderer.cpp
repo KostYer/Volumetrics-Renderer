@@ -196,7 +196,8 @@ PanelValues Renderer::panel_values() const
         scene_.display_encoding_enabled(), shadow_preview_enabled_, camera_depth_preview_enabled_,
         hdr_debug_enabled_, ray_preview_enabled_, fog_interval_preview_enabled_, density_slice_preview_enabled_,
         additive_shafts_, adaptive_shafts_, shaft_softness_, shaft_warmth_, shaft_gain_,
-        !scene_.orbit_blocks().empty()};
+        !scene_.orbit_blocks().empty(), canopy_available_, fine_fog_shadows_,
+        fog_depth_available_, double_fog_depth_, fog_box_constants_.density_profile == 3.0f};
 }
 
 void Renderer::render(const InputState& input)
@@ -208,7 +209,34 @@ void Renderer::render(const InputState& input)
 
     wait_for_current_frame_resources();
 
-    scene_.update(input);
+    if (input.canopy_view && canopy_available_)
+    {
+        InputState preset{};
+        preset.canopy_view = true;
+        preset.reset_camera = preset.reset_exposure = true;
+        preset.edits.azimuth = -174.0f;
+        preset.edits.elevation = 32.0f;
+        preset.edits.intensity = 4.0f;
+        preset.edits.ambient = 0.2f;
+        scene_.update(preset);
+        additive_shafts_ = false;
+        fine_fog_shadows_ = true;
+        fog_optics_ = default_fog_optics_;
+        fog_optics_.extinction_per_world_unit = 0.04f;
+        fog_optics_.phase_g = 0.8f;
+        fog_light_multiplier_ = 1.0f;
+        if (!density_uniform_)
+        {
+            density_uniform_ = true;
+            create_density_texture();
+        }
+        shadow_preview_enabled_ = camera_depth_preview_enabled_ = hdr_debug_enabled_ = false;
+        ray_preview_enabled_ = fog_interval_preview_enabled_ = density_slice_preview_enabled_ = false;
+    }
+    else
+        scene_.update(input);
+    if (input.toggle_fine_fog_shadows) fine_fog_shadows_ = !fine_fog_shadows_;
+    if (input.toggle_double_fog_depth && fog_depth_available_) double_fog_depth_ = !double_fog_depth_;
     if (input.toggle_additive_shafts) additive_shafts_ = !additive_shafts_;
     if (input.toggle_adaptive_shafts) adaptive_shafts_ = !adaptive_shafts_;
     const auto& edit = input.edits;
@@ -248,7 +276,8 @@ void Renderer::render(const InputState& input)
         fog_optics_ = default_fog_optics_;
         fog_light_multiplier_ = default_fog_light_multiplier;
     }
-    if (input.fog_animation_key && !was_fog_animation_key_down_)
+    const bool variable_density = fog_box_constants_.density_profile != 3.0f;
+    if (variable_density && input.fog_animation_key && !was_fog_animation_key_down_)
         fog_animation_enabled_ = !fog_animation_enabled_;
     was_fog_animation_key_down_ = input.fog_animation_key;
     if (input.reset_fog_animation)
@@ -266,7 +295,7 @@ void Renderer::render(const InputState& input)
             fog_scroll_offset_ + texture_tiles_per_second * input.delta_seconds, 1.0);
     }
     bool density_changed = false;
-    if (input.density_frequency_key && !was_density_frequency_key_down_)
+    if (variable_density && input.density_frequency_key && !was_density_frequency_key_down_)
     {
         if (density_uniform_)
         {
@@ -279,7 +308,7 @@ void Renderer::render(const InputState& input)
         density_changed = true;
     }
     was_density_frequency_key_down_ = input.density_frequency_key;
-    if (input.density_octaves_key && !was_density_octaves_key_down_)
+    if (variable_density && input.density_octaves_key && !was_density_octaves_key_down_)
     {
         density_octave_count_ = density_octave_count_ == 1 ? 2 : 1;
         density_changed = true;
@@ -421,8 +450,16 @@ void Renderer::render(const InputState& input)
         6, scene_.display_encoding_enabled() ? 1u : 0u, 3); // b2 fourth value
     const CameraRayConstants camera_rays = make_camera_ray_constants();
     command_list_->SetGraphicsRoot32BitConstants(11, 20, &camera_rays, 0); // b3
-    fog_box_constants_.preview_enabled = fog_interval_preview_enabled_ ? 1.0f : 0.0f;
-    command_list_->SetGraphicsRoot32BitConstants(12, 20, &fog_box_constants_, 0); // b4
+    auto box = fog_box_constants_;
+    if (double_fog_depth_)
+    {
+        // Scene 5 looks along local Z. Expand equally toward and away from the camera.
+        const float half_depth = (box.bounds_max[2] - box.bounds_min[2]) * 0.5f;
+        box.bounds_min[2] -= half_depth;
+        box.bounds_max[2] += half_depth;
+    }
+    box.preview_enabled = fog_interval_preview_enabled_ ? 1.0f : 0.0f;
+    command_list_->SetGraphicsRoot32BitConstants(12, 20, &box, 0); // b4
     command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
     // Transmission precedes ray preview. A shadow preview replaces the entire output.

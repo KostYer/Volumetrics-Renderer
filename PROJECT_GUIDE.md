@@ -254,10 +254,14 @@ The earlier `debug-asan` build could not link because this MSVC installation lac
 
 ### Controls
 
+Temporary shaft investigation: `use_global_fog` in `src/renderer/renderer_resources.cpp` defaults to true outside Orbit. Fog is uniform from camera to geometry or far clip, with constant incident sunlight subject to shadow visibility. Box depth, noise and drift controls below apply only to the retained bounded path. The GPU smoke test selects checks for the active profile.
+
 **Tab** or the panel arrow collapses/reopens the sidebar. Select **Fog**, **Light**, **View** or **Debug**. Drag sliders, click switches or cycle density and octaves. Scroll over the panel for hidden rows; drag or scroll in the scene for camera navigation. Changes are live and session-only.
 
 | Control | Current behavior |
 | --- | --- |
+| Fog → Tree canopy view | Scene 1 only. Places the camera inside the existing fog, facing a backlit canopy. Original fog, gain 1, uniform density, fine fog shadows. R restores the camera, Home the sun, F5 the optics, 0 ambient fill. |
+| Fog → Fine fog shadows | Original fog only. Use one shadow comparison instead of averaging 5×5 taps to preserve small gaps. May shimmer in motion. Surface shadows are unchanged. |
 | Fog → Shaft softness | Additive shafts only. Shadow-map radius 0–16 texels; 0 (default) keeps the original lookup. Try 7 for softer streaks. |
 | Fog → Shaft warmth / Shaft gain | Additive only. Warmth 0–1 blends neutral multipliers toward warm RGB (1.65, 0.78, 0.32). Gain 0–8 multiplies the existing Light gain. Neutral: warmth 0, gain 1. Both persist across mode switches. |
 | W/S | Fly forward/back along the viewing direction, including pitch |
@@ -267,6 +271,7 @@ The earlier `debug-asan` build could not link because this MSVC installation lac
 | Hold Shift | Move three times faster |
 | Hold left mouse button and move | Camera yaw and pitch; vertical look limited to -89..89 degrees |
 | View → Far clip | Logarithmic slider, 1–10,000 world units. Clips surfaces and fog. Scene 5 starts at 500; others at 100. |
+| Fog → Fog box depth | Scene 5 only. Toggle between the original depth (1x, default) and twice the depth (2x), centered on the authored box along local Z. |
 | R | Reset to the selected scene startup camera position, orientation and far clip |
 | C | Toggle back-face culling |
 | G | Toggle desaturation in the always-on fullscreen output pass (starts disabled) |
@@ -306,7 +311,7 @@ The imported scene uses authored base-color factors/textures with non-PBR direct
 The original scene is preserved as `assets/scenes/scene_0.glb`. Startup selection comes from the repository-root `settings.ini`:
 
 ```ini
-scene = 5
+scene = 1
 ```
 
 Scene 5 is Simple Shafts. In the numbered copy of `ShaftsSceneSimple.glb`, tag `fogVolume1` (wide) with `extras.vr_type = "fog_box"` and exclude both `fogVolume2` (narrow) and `Cube.003` (vertical back wall) from the scene roots. Only one volume should be active; neither is surface geometry.

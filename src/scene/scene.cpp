@@ -150,6 +150,15 @@ void Scene::update(const InputState& input)
         far_plane_ = std::clamp(*input.edits.far_plane, 1.0f, 10000.0f);
     if (input.reset_camera) far_plane_ = reset_far_plane_;
     update_camera_from_input(input);
+    if (input.canopy_view)
+    {
+        camera_position_[0] = -2.0f;
+        camera_position_[1] = 1.4f;
+        camera_position_[2] = 3.5f;
+        camera_yaw_radians_ = std::numbers::pi_v<float>;
+        camera_pitch_radians_ = 28.0f * (std::numbers::pi_v<float> / 180.0f);
+        is_camera_drag_active_ = false;
+    }
     if (!orbit_blocks_.empty()) update_orbit_shot(input);
     update_light_from_input(input);
 

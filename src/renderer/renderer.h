@@ -22,6 +22,9 @@ struct PanelValues
     float shaft_softness;
     float shaft_warmth, shaft_gain;
     bool orbit_shot_available = false;
+    bool canopy_available = false, fine_fog_shadows = false;
+    bool fog_depth_available = false, double_fog_depth = false;
+    bool global_fog = false;
     bool operator==(const PanelValues&) const = default;
 };
 
@@ -83,6 +86,8 @@ private:
     FogOpticsConstants default_fog_optics_{};
     float fog_light_multiplier_ = default_fog_light_multiplier;
     bool additive_shafts_ = false;
+    bool canopy_available_ = false, fine_fog_shadows_ = false;
+    bool fog_depth_available_ = false, double_fog_depth_ = false;
     bool adaptive_shafts_ = false;
     float shaft_softness_ = 0.0f;
     float shaft_warmth_ = 0.0f;

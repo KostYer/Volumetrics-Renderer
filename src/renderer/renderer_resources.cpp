@@ -38,11 +38,16 @@ void Renderer::create_scene_mesh_resources()
     }
     std::memcpy(scene_bounds_min_, imported.bounds_min, sizeof(scene_bounds_min_));
     const bool is_orbit = path.filename() == "scene_4.glb";
-    if (imported.fog_boxes.size() > 1)
-        throw std::runtime_error("This renderer currently supports one fog_box marker per scene.");
-    if (!imported.fog_boxes.empty())
+    canopy_available_ = path.filename() == "scene_1.glb";
+    constexpr bool use_global_fog = true; // Temporary shaft comparison; keep authored markers intact.
+    if (use_global_fog && !is_orbit)
+        fog_box_constants_.density_profile = 3.0f;
+    else if (!imported.fog_boxes.empty())
     {
+        if (imported.fog_boxes.size() > 1)
+            throw std::runtime_error("This renderer currently supports one fog_box marker per scene.");
         const auto& box = imported.fog_boxes.front();
+        fog_depth_available_ = path.filename() == "scene_5.glb";
         std::memcpy(fog_box_constants_.world_to_local, box.world_to_local, sizeof(box.world_to_local));
         std::memcpy(fog_box_constants_.bounds_min, box.bounds_min, sizeof(box.bounds_min));
         std::memcpy(fog_box_constants_.bounds_max, box.bounds_max, sizeof(box.bounds_max));
