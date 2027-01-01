@@ -48,6 +48,7 @@ struct InputState
     bool reset_fog_optics = false;
     bool toggle_additive_shafts = false; // One-shot panel action.
     bool canopy_view = false, toggle_fine_fog_shadows = false;
+    bool toggle_shadow_suppression = false;
     bool toggle_double_fog_depth = false;
     bool toggle_adaptive_shafts = false;
     bool density_slice_previous = false, density_slice_next = false;

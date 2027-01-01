@@ -8,6 +8,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <unordered_map>
 #include <stdexcept>
 #include <cstring>
 
@@ -43,6 +44,13 @@ struct StaticTransform
     float normal[3][3]{};
     bool reverse_winding = false;
 
+    StaticTransform() // Local geometry still needs glTF -> renderer Z reflection.
+    {
+        world[0] = world[5] = world[10] = world[15] = 1;
+        normal[0][0] = normal[1][1] = normal[2][2] = 1;
+        reverse_winding = true;
+    }
+
     explicit StaticTransform(const cgltf_node& node)
     {
         cgltf_node_transform_world(&node, world);
@@ -62,6 +70,33 @@ struct StaticTransform
             for (float& value : row) value /= determinant;
         // Z reflection changes orientation. A mirrored node cancels that reflection.
         reverse_winding = determinant > 0;
+    }
+
+    bool can_share() const
+    {
+        // The shader transforms normals with the model matrix, so only allow
+        // proper rotations with uniform scale. Check the full parent chain.
+        if (!reverse_winding) return false;
+        const float scale2 = world[0]*world[0] + world[1]*world[1] + world[2]*world[2];
+        if (!(scale2 > 0) || !std::isfinite(scale2)) return false;
+        for (int i = 0; i < 3; ++i)
+            for (int j = i; j < 3; ++j)
+            {
+                float dot = 0;
+                for (int k = 0; k < 3; ++k) dot += world[4*i+k] * world[4*j+k];
+                if (std::abs(dot - (i == j ? scale2 : 0)) > 1e-5f * scale2) return false;
+            }
+        return true;
+    }
+
+    Mat4 renderer_model() const
+    {
+        // F * world * F: both local and world coordinates now use reflected Z.
+        Mat4 model{};
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c)
+                model.m[r][c] = (r == 2) != (c == 2) ? -world[4*c+r] : world[4*c+r];
+        return model;
     }
 
     void apply(Vertex& vertex) const
@@ -272,7 +307,7 @@ MeshData decode_primitive(const cgltf_primitive& primitive, const StaticTransfor
 }
 }
 
-ImportedScene load_glb_scene(const std::filesystem::path& path)
+ImportedScene load_glb_scene(const std::filesystem::path& path, MeshPlacement placement)
 {
     try
     {
@@ -424,6 +459,12 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
             (std::numeric_limits<float>::max)());
         std::fill(std::begin(result.bounds_max), std::end(result.bounds_max),
             (std::numeric_limits<float>::lowest)());
+        std::unordered_map<const cgltf_mesh*, std::size_t> references;
+        if (placement == MeshPlacement::share_repeated)
+            for (cgltf_size i = 0; i < data->nodes_count; ++i)
+                if (data->nodes[i].mesh) ++references[data->nodes[i].mesh];
+        std::unordered_map<const cgltf_primitive*, std::size_t> shared;
+        const StaticTransform local;
         std::vector<const cgltf_node*> pending;
         for (cgltf_size i = selected->nodes_count; i > 0; --i) pending.push_back(selected->nodes[i - 1]);
         std::vector<bool> visited(data->nodes_count, false);
@@ -442,22 +483,50 @@ ImportedScene load_glb_scene(const std::filesystem::path& path)
             if (node->mesh && !fog_box)
             {
                 const StaticTransform transform(*node);
+                const bool share = references[node->mesh] > 1 && transform.can_share();
                 for (cgltf_size i = 0; i < node->mesh->primitives_count; ++i)
                 {
-                    ImportedMesh mesh;
-                    mesh.name = node->name ? node->name : "Mesh";
                     const auto& primitive = node->mesh->primitives[i];
-                    mesh.geometry = decode_primitive(primitive, transform,
-                        path.parent_path() / ".renderer-cache" / "tangents");
-                    if (primitive.material)
-                        mesh.material_index = static_cast<std::size_t>(primitive.material - data->materials) + 1;
-                    for (const Vertex& vertex : mesh.geometry.vertices)
+                    auto index = result.meshes.size();
+                    if (share) index = shared.try_emplace(&primitive, index).first->second;
+                    if (index == result.meshes.size())
+                    {
+                        auto& mesh = result.meshes.emplace_back();
+                        mesh.name = node->name ? node->name : "Mesh";
+                        mesh.geometry = decode_primitive(primitive, share ? local : transform,
+                            path.parent_path() / ".renderer-cache" / "tangents");
+                        if (primitive.material)
+                            mesh.material_index = static_cast<std::size_t>(primitive.material - data->materials) + 1;
+                    }
+                    auto& mesh = result.meshes[index];
+                    if (share) mesh.placements.push_back(transform.renderer_model());
+                    if (!share || mesh.placements.size() == 1)
+                    {
+                        std::fill_n(mesh.local_min, 3, (std::numeric_limits<float>::max)());
+                        std::fill_n(mesh.local_max, 3, (std::numeric_limits<float>::lowest)());
+                        for (const Vertex& vertex : mesh.geometry.vertices)
+                            for (int axis = 0; axis < 3; ++axis)
+                            {
+                                mesh.local_min[axis] = (std::min)(mesh.local_min[axis], vertex.position[axis]);
+                                mesh.local_max[axis] = (std::max)(mesh.local_max[axis], vertex.position[axis]);
+                            }
+                    }
+                    // Transform the eight bounds corners, not millions of vertices per placement.
+                    for (int corner = 0; corner < 8; ++corner)
                         for (int axis = 0; axis < 3; ++axis)
                         {
-                            result.bounds_min[axis] = (std::min)(result.bounds_min[axis], vertex.position[axis]);
-                            result.bounds_max[axis] = (std::max)(result.bounds_max[axis], vertex.position[axis]);
+                            float p = (corner & (1 << axis)) ? mesh.local_max[axis] : mesh.local_min[axis];
+                            if (share)
+                            {
+                                const auto& row = mesh.placements.back().m[axis];
+                                p = row[3];
+                                for (int c = 0; c < 3; ++c)
+                                    p += row[c] * ((corner & (1 << c)) ? mesh.local_max[c] : mesh.local_min[c]);
+                            }
+                            require(std::isfinite(p), "Non-finite vertex position.");
+                            result.bounds_min[axis] = (std::min)(result.bounds_min[axis], p);
+                            result.bounds_max[axis] = (std::max)(result.bounds_max[axis], p);
                         }
-                    result.meshes.push_back(std::move(mesh));
                 }
             }
             for (cgltf_size i = node->children_count; i > 0; --i) pending.push_back(node->children[i - 1]);

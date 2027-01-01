@@ -91,7 +91,7 @@ struct DrawConstants
     float material_params[4]; // X=alpha cutoff, Y=double-sided, Z=roughness, W=normal scale (0 if absent).
     float leaf_params[2]; // X=autumn recolor enabled; Y=world-space noise scale.
     float point_specular_limit;
-    float padding;
+    float foliage_phase; // Negative disables wind for this draw.
     float emission[3]; // Linear HDR RGB.
     float specular_strength;
 };
@@ -101,6 +101,7 @@ static_assert(offsetof(DrawConstants, color_tint) == 64);
 static_assert(offsetof(DrawConstants, material_params) == 80);
 static_assert(offsetof(DrawConstants, leaf_params) == 96);
 static_assert(offsetof(DrawConstants, point_specular_limit) == 104);
+static_assert(offsetof(DrawConstants, foliage_phase) == 108);
 static_assert(offsetof(DrawConstants, emission) == 112);
 static_assert(sizeof(DrawConstants) == 128);
 
@@ -126,7 +127,7 @@ struct FrameShaderConstants
     float orbit_shadow_near_plane;
     float orbit_tilt_degrees;
     std::uint32_t fine_fog_shadows;
-    float orbit_padding;
+    std::uint32_t shadow_suppression;
 };
 
 static_assert(std::is_standard_layout_v<FrameShaderConstants>);
@@ -145,6 +146,7 @@ static_assert(offsetof(FrameShaderConstants, shaft_softness) == 312);
 static_assert(offsetof(FrameShaderConstants, orbit_shadow_near_plane) == 320);
 static_assert(offsetof(FrameShaderConstants, orbit_tilt_degrees) == 324);
 static_assert(offsetof(FrameShaderConstants, fine_fog_shadows) == 328);
+static_assert(offsetof(FrameShaderConstants, shadow_suppression) == 332);
 static_assert(sizeof(FrameShaderConstants) == 336);
 
 struct MeshGeometry

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "assets/mesh_data.h"
+#include "math/transforms.h"
 #include "scene/material.h"
 #include <cstddef>
 #include <filesystem>
@@ -20,6 +21,9 @@ struct ImportedMesh
     std::string name;
     MeshData geometry;
     std::size_t material_index = 0;
+    // Empty for a single baked draw. Otherwise one model matrix per placement.
+    std::vector<Mat4> placements;
+    float local_min[3]{}, local_max[3]{};
 };
 
 struct ImportedFogBox
@@ -33,7 +37,7 @@ struct ImportedFogBox
 
 struct ImportedScene
 {
-    // Static node transforms are baked into these meshes; no runtime hierarchy yet.
+    // One entry per decoded primitive, not necessarily per draw.
     std::vector<ImportedMesh> meshes;
     // Slot 0 is the white fallback; authored material i occupies slot i + 1.
     std::vector<Material> materials;
@@ -47,5 +51,7 @@ struct ImportedScene
 // Embedded static GLB triangles, color/roughness/normal images and independent UV transforms.
 // Non-PBR: metallic channel and specular/IOR maps are unused.
 // Converts right-handed glTF positions/normals to our left-handed world (negate Z).
-ImportedScene load_glb_scene(const std::filesystem::path& path);
+enum class MeshPlacement { share_repeated, bake_all };
+ImportedScene load_glb_scene(const std::filesystem::path& path,
+    MeshPlacement placement = MeshPlacement::share_repeated);
 }

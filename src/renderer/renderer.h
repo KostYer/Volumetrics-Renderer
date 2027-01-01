@@ -25,6 +25,7 @@ struct PanelValues
     bool canopy_available = false, fine_fog_shadows = false;
     bool fog_depth_available = false, double_fog_depth = false;
     bool global_fog = false;
+    bool shadow_suppression = false;
     bool operator==(const PanelValues&) const = default;
 };
 
@@ -87,6 +88,8 @@ private:
     float fog_light_multiplier_ = default_fog_light_multiplier;
     bool additive_shafts_ = false;
     bool canopy_available_ = false, fine_fog_shadows_ = false;
+    double foliage_phase_ = 0.0;
+    bool shadow_suppression_ = false;
     bool fog_depth_available_ = false, double_fog_depth_ = false;
     bool adaptive_shafts_ = false;
     float shaft_softness_ = 0.0f;
@@ -154,12 +157,12 @@ private:
     FrameShaderConstants make_frame_shader_constants(const CameraFrame& frame) const;
     CameraRayConstants make_camera_ray_constants() const;
     DrawConstants make_draw_constants(
-        const ObjectTransform& object,
+        const SceneObject& object,
         const Material& material) const;
     void write_frame_constants(const CameraFrame& frame);
     void write_draw_constants(
         UINT draw_index,
-        const ObjectTransform& object,
+        const SceneObject& object,
         const Material& material);
     ID3D12PipelineState* current_pipeline_state() const;
     void create_fence();

@@ -197,7 +197,8 @@ PanelValues Renderer::panel_values() const
         hdr_debug_enabled_, ray_preview_enabled_, fog_interval_preview_enabled_, density_slice_preview_enabled_,
         additive_shafts_, adaptive_shafts_, shaft_softness_, shaft_warmth_, shaft_gain_,
         !scene_.orbit_blocks().empty(), canopy_available_, fine_fog_shadows_,
-        fog_depth_available_, double_fog_depth_, fog_box_constants_.density_profile == 3.0f};
+        fog_depth_available_, double_fog_depth_, fog_box_constants_.density_profile == 3.0f,
+        shadow_suppression_};
 }
 
 void Renderer::render(const InputState& input)
@@ -236,6 +237,7 @@ void Renderer::render(const InputState& input)
     else
         scene_.update(input);
     if (input.toggle_fine_fog_shadows) fine_fog_shadows_ = !fine_fog_shadows_;
+    if (input.toggle_shadow_suppression) shadow_suppression_ = !shadow_suppression_;
     if (input.toggle_double_fog_depth && fog_depth_available_) double_fog_depth_ = !double_fog_depth_;
     if (input.toggle_additive_shafts) additive_shafts_ = !additive_shafts_;
     if (input.toggle_adaptive_shafts) adaptive_shafts_ = !adaptive_shafts_;
@@ -250,6 +252,8 @@ void Renderer::render(const InputState& input)
     if (edit.slice) density_slice_index_ = std::min<unsigned>(*edit.slice, density_texture_size - 1);
     if (std::isfinite(input.delta_seconds) && input.delta_seconds > 0.0f)
     {
+        if (canopy_available_)
+            foliage_phase_ = std::fmod(foliage_phase_ + 0.37 * input.delta_seconds, 2.0 * std::numbers::pi);
         const float extinction_change = static_cast<float>(input.fog_extinction_up)
             - static_cast<float>(input.fog_extinction_down);
         const float scattering_change = static_cast<float>(input.fog_scattering_up)

@@ -36,7 +36,7 @@ void Renderer::update_draw_constants()
     {
         const SceneObject& object = scene_.objects()[index];
         const Material& material = scene_.materials().at(object.material_index);
-        write_draw_constants(static_cast<UINT>(index), object.transform, material);
+        write_draw_constants(static_cast<UINT>(index), object, material);
     }
 }
 
@@ -75,6 +75,7 @@ FrameShaderConstants Renderer::make_frame_shader_constants(const CameraFrame& fr
     constants.adaptive_shafts_enabled = adaptive_shafts_ ? 1u : 0u;
     constants.shaft_softness = shaft_softness_;
     constants.fine_fog_shadows = fine_fog_shadows_ ? 1u : 0u;
+    constants.shadow_suppression = shadow_suppression_ ? 1u : 0u;
     constants.orbit_shadow_near_plane = orbit_shadow_near_plane;
     constants.orbit_tilt_degrees = Scene::orbit_tilt_degrees;
     if (orbit_depth_)
@@ -103,9 +104,9 @@ FrameShaderConstants Renderer::make_frame_shader_constants(const CameraFrame& fr
     return constants;
 }
 
-DrawConstants Renderer::make_draw_constants(const ObjectTransform& object, const Material& material) const
+DrawConstants Renderer::make_draw_constants(const SceneObject& object, const Material& material) const
 {
-    const Mat4 model = make_model_matrix(object);
+    const Mat4 model = object.model_matrix();
 
     DrawConstants constants{};
     std::memcpy(constants.model, model.m, sizeof(constants.model));
@@ -116,6 +117,8 @@ DrawConstants Renderer::make_draw_constants(const ObjectTransform& object, const
     constants.material_params[3] = material.normal_image < 0 ? 0 : material.normal_scale;
     constants.leaf_params[0] = material.autumn_leaves ? 1.0f : 0.0f;
     constants.leaf_params[1] = 2.0f;
+    constants.foliage_phase = canopy_available_ && material.autumn_leaves
+        ? static_cast<float>(foliage_phase_) : -1.0f;
     std::memcpy(constants.emission, material.emission, sizeof(material.emission));
     constants.specular_strength = material.specular_strength;
     constants.point_specular_limit = material.point_specular_limit;
@@ -136,7 +139,7 @@ void Renderer::write_frame_constants(const CameraFrame& frame)
 
 void Renderer::write_draw_constants(
     UINT draw_index,
-    const ObjectTransform& object,
+    const SceneObject& object,
     const Material& material)
 {
     const DrawConstants constants = make_draw_constants(object, material);

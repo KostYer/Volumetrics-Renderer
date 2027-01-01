@@ -20,6 +20,7 @@ struct PixelInput
     float2 roughness_uv : TEXCOORD2;
     float2 normal_uv : TEXCOORD3;
     float4 tangent : TEXCOORD4;
+    float3 rest_position : TEXCOORD5;
 };
 
 cbuffer DrawConstants : register(b0)
@@ -32,6 +33,7 @@ cbuffer DrawConstants : register(b0)
     float4 material_params;
     float2 leaf_params;
     float point_specular_limit;
+    float foliage_phase;
     float3 emission;
     float specular_strength;
 };
@@ -72,13 +74,26 @@ SamplerState normal_sampler : register(s4);
 PixelInput vertex_main(VertexInput input)
 {
     const float4 local_position = float4(input.position, 1.0);
-    const float4 world_position = float4(
+    float4 world_position = float4(
         dot(model_row0, local_position),
         dot(model_row1, local_position),
         dot(model_row2, local_position),
         dot(model_row3, local_position));
 
     PixelInput output;
+    output.rest_position = world_position.xyz;
+    if (foliage_phase >= 0.0)
+    {
+        // Both camera and shadow passes use the same moving canopy. Integer
+        // harmonics keep the motion continuous as the phase wraps at 2*pi.
+        const float3 p = world_position.xyz;
+        const float sway = sin(4.0 * foliage_phase - dot(p, float3(0.62, 0.33, 0.24)));
+        const float ripple = sin(7.0 * foliage_phase - dot(p, float3(1.1, -0.55, 0.93)));
+        const float flutter = sin(29.0 * foliage_phase - dot(p, float3(4.1, 3.3, -2.8)));
+        const float weight = 0.3 + 0.7 * smoothstep(2.0, 10.0, p.y);
+        world_position.xyz += weight * float3(0.095 * sway + 0.025 * ripple,
+            0.018 * flutter + 0.012 * ripple, 0.038 * sway - 0.025 * ripple);
+    }
     output.position = float4(
         dot(view_projection_row0, world_position),
         dot(view_projection_row1, world_position),
@@ -88,7 +103,7 @@ PixelInput vertex_main(VertexInput input)
     output.uv = input.uv;
     output.roughness_uv = input.roughness_uv;
     output.normal_uv = input.normal_uv;
-    // Runtime models currently rotate/translate; imported scales are already baked.
+    // Shared placements may include uniform scale; nonuniform scales stay baked.
     output.tangent = float4(
         dot(model_row0.xyz, input.tangent.xyz),
         dot(model_row1.xyz, input.tangent.xyz),
@@ -264,7 +279,7 @@ float4 sample_base_color(PixelInput input)
     if (material_params.x >= 0.0)
         clip(base_color.a - material_params.x);
     if (leaf_params.x > 0.5)
-        base_color.rgb = autumn_leaf_color(sampled_color.rgb, input.world_position) * input.color.rgb * color_tint.rgb;
+        base_color.rgb = autumn_leaf_color(sampled_color.rgb, input.rest_position) * input.color.rgb * color_tint.rgb;
     return base_color;
 }
 

@@ -218,6 +218,22 @@ int main()
             if (!lit && scene_file == "scene_6.glb")
                 throw std::runtime_error("No courtyard scattering.");
 
+            if (scene_file == "scene_1.glb")
+            {
+                const auto initial_depth = renderer.read_camera_depth();
+                const auto initial_shadow = renderer.read_shadow_depth();
+                vr::InputState wind{};
+                wind.delta_seconds = 0.75f;
+                renderer.render(wind);
+                const auto moved_depth = renderer.read_camera_depth();
+                const auto moved_shadow = renderer.read_shadow_depth();
+                if (initial_depth == moved_depth || initial_shadow == moved_shadow)
+                    throw std::runtime_error("Expected foliage motion in both camera and shadow depth.");
+                renderer.render({});
+                if (renderer.read_camera_depth() != moved_depth || renderer.read_shadow_depth() != moved_shadow)
+                    throw std::runtime_error("Foliage moved without elapsed time.");
+            }
+
             // Odd dimensions put the central sample exactly on the forward axis.
             renderer.resize(641, 361);
             vr::InputState clip{};

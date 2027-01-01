@@ -26,7 +26,9 @@ void Renderer::create_scene_mesh_resources()
     ImportedScene imported;
     {
         StartupTimer timer("GLB import: " + path.string());
-        imported = load_glb_scene(path);
+        // Orbit recovers pivots from baked vertices. Scene 1 filters individual nodes by name.
+        const bool needs_nodes = path.filename() == "scene_4.glb" || path.filename() == "scene_1.glb";
+        imported = load_glb_scene(path, needs_nodes ? MeshPlacement::bake_all : MeshPlacement::share_repeated);
     }
     // Temporarily hide both concrete structures, including their shadows.
     constexpr bool show_scene_1_blocks = false;
@@ -91,6 +93,8 @@ void Renderer::create_scene_mesh_resources()
 
 void Renderer::create_scene_draw_items()
 {
+    if (scene_.objects().size() > (std::numeric_limits<UINT>::max)())
+        throw std::length_error("Too many draw items.");
     draw_items_.resize(scene_.objects().size());
     for (std::size_t index = 0; index < draw_items_.size(); ++index)
     {

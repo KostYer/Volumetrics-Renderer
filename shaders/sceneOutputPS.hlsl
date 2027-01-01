@@ -38,6 +38,7 @@ cbuffer FogSceneLight : register(b1)
     float orbit_shadow_near_plane : packoffset(c20.x);
     float orbit_tilt_degrees : packoffset(c20.y);
     uint fine_fog_shadows : packoffset(c20.z);
+    uint shadow_suppression : packoffset(c20.w);
 };
 
 float shaft_sun_visibility(float2 uv, float2 texel_size, float biased_depth)
@@ -462,6 +463,7 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
     // Resolve thin shadows without undersampling longer diagonals through the disk.
     if (fog_density_profile == 2.0) steps = (int)clamp(ceil(ray_length * 32.0), 64.0, 640.0);
     const float step_length = ray_length / steps;
+    float3 suppressible_sun = 0.0;
 
     [loop]
     for (int step = 0; step < steps; step++)
@@ -488,7 +490,16 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
                 float3 local_added = source_color * (1 - t);
                 local_added *= shaft_visibility * dir_light_transmittance;
                 float3 contribution_at_camera = local_added * result.transmittance;
-                result.added_light += contribution_at_camera;
+                if (shadow_suppression != 0)
+                {
+                    // Artistic test: only previously accumulated sunlight fades in shadow.
+                    // Protect 25% of every contribution, even across repeated shadows.
+                    float shadow_distance = (1.0 - saturate(shaft_visibility)) * step_length;
+                    suppressible_sun *= exp(-0.25 * shadow_distance);
+                    suppressible_sun += 0.75 * contribution_at_camera;
+                    result.added_light += 0.25 * contribution_at_camera;
+                }
+                else result.added_light += contribution_at_camera;
             }
         }
         // Local scattering uses the same camera path in both directional modes.
@@ -512,6 +523,7 @@ FogIntegration integrate_fog(float3 world_direction, float enter_distance, float
 
         result.transmittance *= t;
     }
+    result.added_light += suppressible_sun;
    
     return result;
 }

@@ -18,6 +18,8 @@ struct SceneObject
     std::size_t mesh_index = 0;
     std::size_t material_index = 0;
     ObjectTransform transform{};
+    Mat4 placement{{{1,0,0,0},{0,1,0,0},{0,0,1,0},{0,0,0,1}}};
+    Mat4 model_matrix() const { return multiply(make_model_matrix(transform), placement); }
     double spin_radians_per_second = 0;
 };
 

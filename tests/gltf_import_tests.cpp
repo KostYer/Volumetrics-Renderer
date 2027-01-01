@@ -1,5 +1,6 @@
 #include "assets/gltf_import.h"
 #include "assets/mesh_tangents.h"
+#include "scene/scene.h"
 
 #include <cmath>
 #include <cstring>
@@ -7,7 +8,7 @@
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
-#include <algorithm>c
+#include <algorithm>
 
 namespace
 {
@@ -213,6 +214,34 @@ int main(int argc, char** argv)
         const std::vector<char> original{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
         require(original.size() > 1000, "Missing source scene");
         const auto baseline = vr::load_glb_scene(source);
+        auto repeated = edit_json(original, "\"mesh\":1", "\"mesh\":0");
+        repeated = edit_json(repeated, "\"name\":\"Cube_tall\"",
+            "\"name\":\"Cube_tall\",\"translation\":[20,3,4],\"scale\":[2,2,2],\"rotation\":[0,0.70710678,0,0.70710678]");
+        write_file(scratch, repeated);
+        const auto linked = vr::load_glb_scene(scratch);
+        const auto baked = vr::load_glb_scene(scratch, vr::MeshPlacement::bake_all);
+        vr::Scene placed;
+        placed.set_imported_geometry(linked, 1.0f);
+        require(linked.meshes.size() == 3 && baked.meshes.size() == 4 && placed.objects().size() == 4 &&
+            placed.objects()[0].mesh_index == placed.objects()[1].mesh_index &&
+            placed.objects()[1].material_index == baked.meshes[1].material_index,
+            "Repeated primitive did not share geometry across separate draws");
+        for (int draw = 0; draw < 2; ++draw)
+        {
+            const auto model = placed.objects()[draw].model_matrix();
+            const auto& vertices = linked.meshes[0].geometry.vertices;
+            for (std::size_t v = 0; v < vertices.size(); ++v)
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    float p = model.m[axis][3];
+                    for (int col = 0; col < 3; ++col) p += model.m[axis][col] * vertices[v].position[col];
+                    require(near(p, baked.meshes[draw].geometry.vertices[v].position[axis]) &&
+                        p >= linked.bounds_min[axis] - 1e-4f && p <= linked.bounds_max[axis] + 1e-4f,
+                        "Shared placement or world bounds differ from baked geometry");
+                }
+        }
+        write_file(scratch, edit_json(repeated, "\"scale\":[2,2,2]", "\"scale\":[2,1,2]"));
+        require(vr::load_glb_scene(scratch).meshes.size() == 4, "Nonuniform instance must retain baked normals");
         check_normal_import(scratch);
         for (const auto& material : baseline.materials)
             require(material.normal_image == -1, "Missing normal map fallback changed");

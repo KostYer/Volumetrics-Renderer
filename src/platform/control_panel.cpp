@@ -31,6 +31,7 @@ struct Row
 constexpr Row fog[]{
     {"Tree canopy view", &InputState::canopy_view},
     {"Fine fog shadows", &InputState::toggle_fine_fog_shadows, &Values::fine_fog_shadows},
+    {"Shadow suppression", &InputState::toggle_shadow_suppression, &Values::shadow_suppression},
     {"Additive shafts", &InputState::toggle_additive_shafts, &Values::additive_shafts},
     {"Adaptive shaft steps", &InputState::toggle_adaptive_shafts, &Values::adaptive_shafts},
     {"Shaft softness", {}, {}, &Values::shaft_softness, &PanelEdits::shaft_softness, 0, 16, 160, "%.1f"},

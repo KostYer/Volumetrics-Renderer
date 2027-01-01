@@ -28,11 +28,19 @@ void Scene::set_imported_geometry(const ImportedScene& imported, float aspect_ra
     orbit_seconds_ = 0.0;
     shot_seconds_ = -1.0;
     was_orbit_shot_key_down_ = false;
-    objects_.assign(mesh_count, SceneObject{});
+    objects_.clear();
     for (std::size_t index = 0; index < mesh_count; ++index)
     {
-        objects_[index].mesh_index = index;
-        objects_[index].material_index = imported.meshes[index].material_index;
+        const auto& mesh = imported.meshes[index];
+        SceneObject object{};
+        object.mesh_index = index;
+        object.material_index = mesh.material_index;
+        if (mesh.placements.empty()) objects_.push_back(object);
+        for (const auto& placement : mesh.placements)
+        {
+            object.placement = placement;
+            objects_.push_back(object);
+        }
     }
 
     // A useful initial view of this static scene; preserve authored geometry scale.
